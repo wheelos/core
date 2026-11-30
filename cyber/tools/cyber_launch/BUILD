@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 
 package(
     default_visibility = ["//:internal"],
@@ -18,4 +18,13 @@ py_binary(
         "//cyber/mainboard",
     ],
     visibility = ["//visibility:public"],
+)
+
+py_test(
+    name = "cyber_launch_test",
+    srcs = [
+        "cyber_launch.py",
+        "cyber_launch_test.py",
+    ],
+    main = "cyber_launch_test.py",
 )

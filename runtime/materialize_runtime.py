@@ -59,9 +59,8 @@ sys.path.insert(0, str(root / "share/core"))
 from runtime_entry import environment, validate_required
 env = environment(root)
 target = root / "bin/{target}"
-if {name!r} in ("mainboard", "cyber_launch"):
+if {name!r} == "mainboard":
     validate_required(root, env)
-    os.chdir(root)
 argv = [str(target), *sys.argv[1:]]
 if {is_python!r}:
     argv.insert(0, "python3")
@@ -108,17 +107,26 @@ for _wheelos_python in "$_wheelos_root"/python/*; do
     export PYTHONPATH="$PYTHONPATH:$_wheelos_python"
   fi
 done
-export PATH="$_wheelos_root/bin/commands:$PATH"
-for _wheelos_mod_bin in "$_wheelos_root"/bin/modules/*; do
-  if [[ -d "$_wheelos_mod_bin" ]]; then
-    export PATH="$_wheelos_mod_bin:$PATH"
-  fi
-done
+while IFS= read -r _wheelos_python; do
+  export PYTHONPATH="$PYTHONPATH:$_wheelos_root/python/$_wheelos_python"
+done < "$_wheelos_root/share/core/python_imports"
+_wheelos_path="$_wheelos_root/bin/commands"
+_wheelos_add_modules() {
+  local LC_ALL=C _wheelos_mod_bin
+  for _wheelos_mod_bin in "$_wheelos_root"/bin/modules/*; do
+    if [[ -d "$_wheelos_mod_bin" ]]; then
+      _wheelos_path="$_wheelos_path:$_wheelos_mod_bin"
+    fi
+  done
+}
+_wheelos_add_modules
+unset -f _wheelos_add_modules
+export PATH="$_wheelos_path${PATH:+:$PATH}"
 if [[ ! -v GLOG_log_dir ]]; then
   export GLOG_logtostderr="${GLOG_logtostderr-1}"
 fi
 unset RUNFILES_DIR RUNFILES_MANIFEST_FILE JAVA_RUNFILES
-unset _wheelos_root _wheelos_python _wheelos_mod_bin
+unset _wheelos_root _wheelos_python _wheelos_path
 """
 
 
@@ -132,6 +140,7 @@ def materialize(manifest, root, mode_manifest=None):
         modules
         + manifest.get("required_configs", [])
         + list(manifest.get("required_assets", {}))
+        + manifest.get("python_imports", [])
     ):
         safe_destination(key)
     for key in ("default_dag", "default_launch"):
@@ -143,6 +152,9 @@ def materialize(manifest, root, mode_manifest=None):
         ):
             raise ValueError("required asset digest must be SHA-256 hex")
     generated = {
+        "share/core/python_imports": "".join(
+            key + "\n" for key in sorted(set(manifest.get("python_imports", [])))
+        ),
         "conf/runtime.json": (
             json.dumps(
                 {

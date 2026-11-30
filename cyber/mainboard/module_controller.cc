@@ -40,13 +40,11 @@ bool ModuleController::LoadAll() {
     AERROR << "Failed to initialize config root.";
     return false;
   }
-  const std::string work_root = common::WorkRoot();
-  const std::string dag_root_path = common::GetAbsolutePath(work_root, "dag");
   std::vector<std::string> paths;
   for (auto& dag_conf : args_.GetDAGConfList()) {
     std::string default_path;
     if (dag_conf == common::GetFileName(dag_conf)) {
-      default_path = common::GetAbsolutePath(dag_root_path, dag_conf);
+      default_path = "dag/" + dag_conf;
     } else {
       default_path = dag_conf;
     }
@@ -78,11 +76,16 @@ bool ModuleController::LoadModule(const DagConfig& dag_config) {
 
   for (auto module_config : dag_config.module_config()) {
     std::string load_path;
-    if (module_config.module_library().front() == '/') {
-      load_path = module_config.module_library();
+    const auto& library = module_config.module_library();
+    if (library.empty()) {
+      AERROR << "Module library is empty.";
+      return false;
+    }
+    if (library.front() == '/' || library.rfind("./", 0) == 0 ||
+        library.rfind("../", 0) == 0) {
+      load_path = common::GetAbsolutePath("", library);
     } else {
-      load_path =
-          common::GetAbsolutePath(work_root, module_config.module_library());
+      load_path = common::GetAbsolutePath(work_root, library);
     }
 
     if (!common::PathExists(load_path)) {
@@ -90,7 +93,10 @@ bool ModuleController::LoadModule(const DagConfig& dag_config) {
       return false;
     }
 
-    class_loader_manager_.LoadLibrary(load_path);
+    if (!class_loader_manager_.LoadLibrary(load_path)) {
+      AERROR << "Failed to load module library: " << load_path;
+      return false;
+    }
 
     for (auto& component : module_config.components()) {
       const std::string& class_name = component.class_name();

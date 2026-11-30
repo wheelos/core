@@ -27,6 +27,7 @@
 
 #include "cyber/common/environment.h"
 #include "cyber/common/file.h"
+#include "cyber/common/resource_manager.h"
 
 namespace apollo {
 namespace cyber {
@@ -152,8 +153,13 @@ void GlobalData::InitHostInfo() {
 }
 
 bool GlobalData::InitConfig() {
-  auto config_path = GetAbsolutePath(WorkRoot(), "conf/cyber.pb.conf");
-  if (!GetProtoFromFile(config_path, &config_)) {
+  const char* runtime_root = std::getenv("WHEELOS_RUNTIME_ROOT");
+  if (runtime_root == nullptr || *runtime_root == '\0') {
+    AERROR << "WHEELOS_RUNTIME_ROOT is required; source bin/setup.bash or use "
+              "the runtime command wrapper.";
+    return false;
+  }
+  if (!ResourceManager::LoadConfigProto("conf/cyber.pb.conf", &config_)) {
     AERROR << "read cyber default conf failed!";
     return false;
   }

@@ -18,7 +18,9 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <sstream>
 #include <system_error>
+#include <vector>
 
 #include "cyber/common/file.h"
 #include "cyber/common/log.h"
@@ -34,8 +36,7 @@ namespace {
 struct ConfigRootState {
   std::mutex mutex;
   bool initialized = false;
-  bool configured = false;
-  fs::path root;
+  std::vector<fs::path> roots;
 };
 
 ConfigRootState& GetConfigRootState() {
@@ -100,35 +101,11 @@ bool IsReadableConfigFile(const fs::path& path, fs::path* canonical_path) {
          fs::is_regular_file(*canonical_path, ec) && !ec;
 }
 
-bool GetConfigKey(const fs::path& source_path, const fs::path& software_root,
-                  fs::path* config_key) {
-  if (source_path.empty() || config_key == nullptr) {
-    return false;
-  }
-  if (source_path.is_relative()) {
-    *config_key = source_path;
-    return true;
-  }
-
-  const fs::path normalized_source = source_path.lexically_normal();
-  for (const fs::path& root : {software_root, fs::path("/apollo")}) {
-    if (IsAncestorOrSamePath(root, normalized_source) &&
-        normalized_source != root) {
-      *config_key = normalized_source.lexically_relative(root);
-      return true;
-    }
-  }
-  std::error_code ec;
-  const fs::path canonical_source = fs::weakly_canonical(source_path, ec);
-  if (!ec && canonical_source != software_root &&
-      IsAncestorOrSamePath(software_root, canonical_source)) {
-    *config_key = canonical_source.lexically_relative(software_root);
-    return true;
-  }
-  return false;
-}
-
 fs::path SoftwareRoot() {
+  const char* runtime_root = std::getenv("WHEELOS_RUNTIME_ROOT");
+  if (runtime_root != nullptr && *runtime_root != '\0') {
+    return fs::path(runtime_root);
+  }
   const char* root_value = std::getenv("APOLLO_ROOT_DIR");
   if (root_value != nullptr && *root_value != '\0') {
     return fs::path(root_value);
@@ -190,52 +167,58 @@ bool ResolveAssetRoot(fs::path* asset_root) {
   return true;
 }
 
-bool ResolveConfigRoot(const char* configured_root, fs::path* config_root,
-                       bool* is_configured) {
-  *is_configured = configured_root != nullptr;
-  if (!*is_configured) {
+bool ResolveConfigRoots(const char* configured_roots,
+                        std::vector<fs::path>* roots) {
+  roots->clear();
+  if (configured_roots == nullptr) {
     return true;
   }
-  const fs::path root(configured_root);
-  if (configured_root[0] == '\0' || !root.is_absolute()) {
-    AERROR << "WHEELOS_CONFIG_ROOT must be a non-empty absolute directory: "
-           << configured_root;
+  const std::string value(configured_roots);
+  if (value.empty() || value.front() == ':' || value.back() == ':' ||
+      value.find("::") != std::string::npos) {
+    AERROR << "WHEELOS_CONFIG_ROOT contains an empty directory.";
     return false;
   }
-
-  std::error_code ec;
-  *config_root = fs::canonical(root, ec);
-  if (ec || !fs::is_directory(*config_root, ec) || ec) {
-    AERROR << "WHEELOS_CONFIG_ROOT is not an accessible directory: " << root;
-    return false;
+  std::stringstream stream(value);
+  std::string item;
+  while (std::getline(stream, item, ':')) {
+    const fs::path root(item);
+    std::error_code ec;
+    if (!root.is_absolute()) {
+      AERROR << "WHEELOS_CONFIG_ROOT must contain absolute directories: "
+             << root;
+      return false;
+    }
+    const fs::path canonical = fs::canonical(root, ec);
+    if (ec || !fs::is_directory(canonical, ec) || ec ||
+        !IsReadableResource(canonical, &ec)) {
+      AERROR << "WHEELOS_CONFIG_ROOT is not an accessible directory: " << root;
+      return false;
+    }
+    roots->push_back(canonical);
   }
   return true;
 }
 
-bool GetConfigRoot(fs::path* config_root, bool* is_configured) {
+bool GetConfigRoots(std::vector<fs::path>* roots) {
   ConfigRootState& state = GetConfigRootState();
   {
     std::lock_guard<std::mutex> lock(state.mutex);
     if (state.initialized) {
-      if (state.configured) {
+      for (const auto& root : state.roots) {
         std::error_code ec;
-        if (!IsReadableResource(state.root, &ec) ||
-            !fs::is_directory(state.root, ec) || ec) {
+        if (!IsReadableResource(root, &ec) || !fs::is_directory(root, ec) ||
+            ec) {
           AERROR << "Initialized WHEELOS_CONFIG_ROOT is no longer accessible: "
-                 << state.root;
+                 << root;
           return false;
         }
       }
-      *config_root = state.root;
-      *is_configured = state.configured;
+      *roots = state.roots;
       return true;
     }
   }
-  if (!ResolveConfigRoot(std::getenv("WHEELOS_CONFIG_ROOT"), config_root,
-                         is_configured)) {
-    return false;
-  }
-  return true;
+  return ResolveConfigRoots(std::getenv("WHEELOS_CONFIG_ROOT"), roots);
 }
 
 }  // namespace
@@ -247,14 +230,11 @@ bool ResourceManager::InitializeConfigRoot() {
     return true;
   }
 
-  fs::path config_root;
-  bool is_configured = false;
-  if (!ResolveConfigRoot(std::getenv("WHEELOS_CONFIG_ROOT"), &config_root,
-                         &is_configured)) {
+  std::vector<fs::path> roots;
+  if (!ResolveConfigRoots(std::getenv("WHEELOS_CONFIG_ROOT"), &roots)) {
     return false;
   }
-  state.root = std::move(config_root);
-  state.configured = is_configured;
+  state.roots = std::move(roots);
   state.initialized = true;
   return true;
 }
@@ -270,101 +250,67 @@ bool ResourceManager::ResolveConfigPath(const std::string& default_path,
     AERROR << "Cannot resolve config path: default path is empty.";
     return false;
   }
-  fs::path config_root;
-  bool has_config_root = false;
-  if (!GetConfigRoot(&config_root, &has_config_root)) {
-    return false;
-  }
   const fs::path source_path(default_path);
-  if (HasParentTraversal(source_path)) {
-    AERROR << "Config path must not contain parent traversal: " << source_path;
-    return false;
-  }
-
-  fs::path software_root;
-  if (!ResolveSoftwareRoot(&software_root)) {
-    return false;
-  }
-  fs::path config_key;
-  if (!GetConfigKey(source_path, software_root, &config_key)) {
-    AERROR << "Absolute config path is outside the software root: "
-           << source_path;
-    return false;
-  }
-  if (!IsSafeRelativeKey(config_key)) {
-    AERROR << "Config key must be relative and must not escape its root: "
-           << config_key;
-    return false;
-  }
-
-  const fs::path resolved_default = software_root / config_key;
-  if (!has_config_root) {
-    fs::path canonical_default;
-    if (!IsReadableConfigFile(resolved_default, &canonical_default) ||
-        !IsAncestorOrSamePath(software_root, canonical_default)) {
-      AERROR << "Default config is not a readable regular file within the "
-                "software root: "
-             << resolved_default;
+  if (source_path.is_absolute() || default_path.rfind("./", 0) == 0 ||
+      default_path.rfind("../", 0) == 0) {
+    fs::path resolved;
+    if (!IsReadableConfigFile(source_path, &resolved)) {
+      AERROR << "Explicit config is not a readable file: " << source_path;
       return false;
     }
-    *selected_path = canonical_default.string();
-    AINFO << "[CONFIG] " << config_key << ": default " << *selected_path;
+    *selected_path = resolved.string();
     return true;
   }
-
-  const fs::path override_path = config_root / config_key;
-  std::error_code ec;
-  bool override_missing = false;
-  fs::path current_path = config_root;
-  for (const fs::path& part : config_key) {
-    current_path /= part;
-    const fs::file_status status = fs::symlink_status(current_path, ec);
-    if (ec == std::errc::no_such_file_or_directory ||
-        (!ec && status.type() == fs::file_type::not_found)) {
-      ec.clear();
-      override_missing = true;
-      break;
-    }
-    if (ec) {
-      AERROR << "Cannot inspect config override " << current_path << ": "
-             << ec.message();
-      return false;
-    }
-    if (fs::is_symlink(status)) {
-      const fs::path canonical_prefix = fs::canonical(current_path, ec);
-      if (ec || !IsAncestorOrSamePath(config_root, canonical_prefix)) {
-        AERROR << "Config override contains a broken or escaping symlink: "
-               << current_path;
+  if (!IsSafeRelativeKey(source_path) || HasParentTraversal(source_path)) {
+    AERROR << "Unsafe config key: " << source_path;
+    return false;
+  }
+  std::vector<fs::path> roots;
+  fs::path software_root;
+  if (!GetConfigRoots(&roots) || !ResolveSoftwareRoot(&software_root)) {
+    return false;
+  }
+  roots.push_back(software_root);
+  for (const auto& root : roots) {
+    std::error_code ec;
+    fs::path current = root;
+    bool missing = false;
+    for (const auto& part : source_path) {
+      current /= part;
+      const auto status = fs::symlink_status(current, ec);
+      if (ec == std::errc::no_such_file_or_directory ||
+          (!ec && status.type() == fs::file_type::not_found)) {
+        missing = true;
+        break;
+      }
+      if (ec) {
+        AERROR << "Cannot inspect config " << current << ": " << ec.message();
         return false;
       }
+      if (fs::is_symlink(status)) {
+        const auto resolved = fs::canonical(current, ec);
+        if (ec || !IsAncestorOrSamePath(root, resolved)) {
+          AERROR << "Config contains broken or escaping symlink: " << current;
+          return false;
+        }
+      }
     }
-  }
-
-  if (!override_missing) {
-    fs::path canonical_override;
-    if (!IsReadableConfigFile(override_path, &canonical_override) ||
-        !IsAncestorOrSamePath(config_root, canonical_override)) {
-      AERROR << "Config override is not a readable regular file within "
-                "WHEELOS_CONFIG_ROOT: "
-             << override_path;
+    if (missing) {
+      continue;
+    }
+    fs::path resolved;
+    if (!IsReadableConfigFile(root / source_path, &resolved) ||
+        !IsAncestorOrSamePath(root, resolved)) {
+      AERROR << "Config is not a readable file within its root: "
+             << root / source_path;
       return false;
     }
-    *selected_path = canonical_override.string();
-    AINFO << "[CONFIG] " << config_key << ": override " << *selected_path;
+    *selected_path = resolved.string();
+    AINFO << "[CONFIG] " << source_path << ": " << *selected_path;
     return true;
   }
-
-  fs::path canonical_default;
-  if (!IsReadableConfigFile(resolved_default, &canonical_default) ||
-      !IsAncestorOrSamePath(software_root, canonical_default)) {
-    AERROR << "Neither a usable override nor a readable default config exists "
-              "for "
-           << config_key << "; default path: " << resolved_default;
-    return false;
-  }
-  *selected_path = canonical_default.string();
-  AINFO << "[CONFIG] " << config_key << ": default " << *selected_path;
-  return true;
+  AERROR << "No readable config exists for " << source_path;
+  return false;
 }
 
 bool ResourceManager::LoadConfigProto(const std::string& default_path,

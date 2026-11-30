@@ -2,6 +2,7 @@
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 load("@rules_pkg//pkg:providers.bzl", "PackageFilegroupInfo", "PackageFilesInfo")
+load("@rules_python//python:py_info.bzl", "PyInfo")
 
 RuntimeModuleInfo = provider(
     doc = "A namespaced module contribution, independent of its final product.",
@@ -267,8 +268,11 @@ def _layout_impl(ctx):
             fail("core runtime tool requires one executable or file: " + str(target.label))
         entries.append((executable or files[0], destination))
         entries += _runfiles(target, destination + ".runfiles", ctx.workspace_name, ctx.file._empty_file)
+    python_imports = []
     for target in ctx.attr.python_runtime:
         entries += _runfiles(target, "python", ctx.workspace_name, ctx.file._empty_file)
+        if PyInfo in target:
+            python_imports += target[PyInfo].imports.to_list()
 
         # Also provide the public wheel spelling without requiring a wheel build.
         for file in target[DefaultInfo].default_runfiles.files.to_list():
@@ -294,6 +298,7 @@ def _layout_impl(ctx):
         "required_assets": ctx.attr.required_assets,
         "required_configs": ctx.attr.required_configs,
         "executables": executables,
+        "python_imports": sorted(depset(python_imports).to_list()),
     }))
     ctx.actions.run(
         executable = ctx.executable._materializer,

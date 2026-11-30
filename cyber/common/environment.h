@@ -41,7 +41,10 @@ inline std::string GetEnv(const std::string& var_name,
 }
 
 inline const std::string WorkRoot() {
-  std::string work_root = GetEnv("CYBER_PATH");
+  std::string work_root = GetEnv("WHEELOS_RUNTIME_ROOT");
+  if (work_root.empty()) {
+    work_root = GetEnv("CYBER_PATH");
+  }
   if (work_root.empty()) {
     const char* apollo_root = std::getenv("APOLLO_ROOT_DIR");
     if (apollo_root != nullptr && apollo_root[0] != '\0') {

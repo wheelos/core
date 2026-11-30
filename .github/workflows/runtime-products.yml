@@ -1,0 +1,95 @@
+name: Runtime product integration
+
+on:
+  workflow_dispatch:
+    inputs:
+      sensor_ref:
+        description: Sensor Kit revision exporting sensor_kit_deb and module
+        default: main
+        required: true
+      fast_ref:
+        description: FAST-LIO2 revision exporting runtime and replay acceptance
+        default: main
+        required: true
+      messages_ref:
+        description: WheelOS Msgs source revision
+        default: main
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-products:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: core
+      - uses: actions/checkout@v4
+        with:
+          repository: wheelos/sensor-kit
+          ref: ${{ inputs.sensor_ref }}
+          path: sensor
+      - uses: actions/checkout@v4
+        with:
+          repository: wheelos-euc/whl-FAST-LIO2
+          ref: ${{ inputs.fast_ref }}
+          path: fast
+      - uses: actions/checkout@v4
+        with:
+          repository: wheelos/wheelos_msgs
+          ref: ${{ inputs.messages_ref }}
+          path: deps/wheelos_msgs
+      - uses: actions/checkout@v4
+        with:
+          repository: wheelos/common
+          path: deps/common
+      - uses: actions/checkout@v4
+        with:
+          repository: wheelos/transform
+          path: deps/transform
+      - uses: actions/checkout@v4
+        with:
+          repository: wheelos/hardware
+          path: deps/hardware
+      - uses: actions/cache@v4
+        with:
+          path: |
+            _cache/repository
+            _cache/disk
+          key: runtime-products-${{ runner.arch }}-${{ hashFiles('core/MODULE.bazel', 'sensor/MODULE.bazel', 'fast/MODULE.bazel') }}-${{ github.sha }}
+          restore-keys: runtime-products-${{ runner.arch }}-
+      - name: Build isolated validation images
+        run: |
+          for stage in build runtime; do
+            docker build --target "$stage" \
+              --build-arg TEST_UID="$(id -u)" --build-arg TEST_GID="$(id -g)" \
+              --build-arg BAZEL_VERSION="$(cat core/.bazelversion)" \
+              -f core/docker/test.dockerfile \
+              -t "runtime-products-$stage:ci" core
+          done
+      - name: Build one source graph and test the estimator contract
+        run: |
+          mkdir -p artifacts _cache _work
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -e SENSOR_KIT_ROOT=/workspace/sensor -e FAST_LIO2_ROOT=/workspace/fast \
+            -e WHEELOS_DEPENDENCIES=/workspace/deps -e BAZEL_CACHE=/workspace/_cache \
+            runtime-products-build:ci \
+            bash /workspace/core/scripts/testing/build_runtime_products.sh \
+              /workspace/_work /workspace/artifacts 2>&1 | tee artifacts/build.log
+      - name: Apt install and replay with no source or Bazel mounts
+        run: |
+          bash core/scripts/testing/test_runtime_products.sh \
+            artifacts results runtime-products-runtime:ci
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-product-evidence
+          path: |
+            artifacts/build.log
+            artifacts/source-manifest.txt
+            artifacts/SHA256SUMS
+            results/

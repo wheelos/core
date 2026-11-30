@@ -15,6 +15,8 @@
  *****************************************************************************/
 #include "cyber/class_loader/class_loader_manager.h"
 
+#include <memory>
+
 namespace apollo {
 namespace cyber {
 namespace class_loader {
@@ -56,8 +58,11 @@ bool ClassLoaderManager::IsLibraryValid(const std::string& library_name) {
 bool ClassLoaderManager::LoadLibrary(const std::string& library_path) {
   std::lock_guard<std::mutex> lck(libpath_loader_map_mutex_);
   if (!IsLibraryValid(library_path)) {
-    libpath_loader_map_[library_path] =
-        new class_loader::ClassLoader(library_path);
+    auto loader = std::make_unique<class_loader::ClassLoader>(library_path);
+    if (!loader->IsLibraryLoaded()) {
+      return false;
+    }
+    libpath_loader_map_[library_path] = loader.release();
   }
   return IsLibraryValid(library_path);
 }

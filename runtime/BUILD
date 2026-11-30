@@ -47,6 +47,7 @@ py_library(
 py_test(
     name = "materialize_runtime_test",
     srcs = ["materialize_runtime_test.py"],
+    data = ["//cyber/tools/cyber_launch:cyber_launch.py"],
     deps = [":runtime_support"],
 )
 

@@ -16,13 +16,13 @@ WORKDIR /tmp
 FROM runtime-base AS runtime
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libatomic1 && rm -rf /var/lib/apt/lists/*
+    libatomic1 libgomp1 libpcap0.8 && rm -rf /var/lib/apt/lists/*
 USER tester
 
 FROM runtime-base AS build
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential curl git zip zlib1g-dev patchelf valgrind \
+    build-essential cmake ninja-build curl git zip zlib1g-dev patchelf valgrind \
     && rm -rf /var/lib/apt/lists/*
 ARG BAZEL_VERSION=8.8.1
 ARG TARGETARCH

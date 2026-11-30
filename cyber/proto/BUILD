@@ -176,6 +176,7 @@ cc_proto_library(
 proto_library(
     name = "proto_desc_proto",
     srcs = ["proto_desc.proto"],
+    visibility = ["//visibility:public"],
 )
 
 py_proto_library(

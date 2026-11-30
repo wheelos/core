@@ -1,0 +1,12 @@
+module(name = "runtime_integration", version = "0.1.0")
+
+bazel_dep(name = "wheelos_core", version = "1.0.6")
+bazel_dep(name = "sensor_infra", version = "0.1.0")
+bazel_dep(name = "whl_fast_lio2", version = "0.1.0")
+bazel_dep(name = "rules_python", version = "2.4.1")
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.10",
+)

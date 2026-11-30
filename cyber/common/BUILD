@@ -103,6 +103,7 @@ cc_library(
         "//cyber/common:environment",
         "//cyber/common:file",
         "//cyber/common:macros",
+        "//cyber/common:resource_manager",
         "//cyber/common:util",
         "//cyber/proto:cyber_conf_cc_proto",
     ],

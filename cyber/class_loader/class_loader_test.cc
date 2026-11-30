@@ -141,6 +141,16 @@ TEST(ClassLoaderManagerTest, testClassLoaderManager) {
   SUCCEED();
 }
 
+TEST(ClassLoaderManagerTest, failedLoadIsNotRegistered) {
+  ClassLoaderManager loader_mgr;
+  const std::string missing = LIBRARY_1 + ".missing";
+  EXPECT_FALSE(loader_mgr.LoadLibrary(missing));
+  EXPECT_FALSE(loader_mgr.IsLibraryValid(missing));
+  EXPECT_FALSE(loader_mgr.LoadLibrary(missing));
+  ASSERT_TRUE(loader_mgr.LoadLibrary(LIBRARY_1));
+  loader_mgr.UnloadAllLibrary();
+}
+
 void CreateObj(ClassLoaderManager* loader) {
   std::vector<std::string> classes = loader->GetValidClassNames<Base>();
   for (unsigned int i = 0; i < classes.size(); i++) {

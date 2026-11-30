@@ -16,7 +16,6 @@
 //  Author: daohu527 <daohu527@gmail.com>
 
 #include "cyber/common/file.h"
-#include "cyber/common/resource_manager.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -28,6 +27,8 @@
 #include <gtest/gtest.h>
 
 #include "cyber/proto/unit_test.pb.h"
+
+#include "cyber/common/resource_manager.h"
 
 namespace apollo {
 namespace cyber {
@@ -55,8 +56,8 @@ class FileTest : public ::testing::Test {
                             &original_config_root_);
     SaveEnvironmentVariable("APOLLO_ROOT_DIR", &original_apollo_root_is_set_,
                             &original_apollo_root_);
-    SaveEnvironmentVariable("WHEELOS_ASSET_ROOT",
-                            &original_asset_root_is_set_, &original_asset_root_);
+    SaveEnvironmentVariable("WHEELOS_ASSET_ROOT", &original_asset_root_is_set_,
+                            &original_asset_root_);
     unsetenv("WHEELOS_CONFIG_ROOT");
     unsetenv("APOLLO_ROOT_DIR");
     unsetenv("WHEELOS_ASSET_ROOT");
@@ -68,8 +69,7 @@ class FileTest : public ::testing::Test {
     RestoreEnvironmentVariable("WHEELOS_CONFIG_ROOT",
                                original_config_root_is_set_,
                                original_config_root_);
-    RestoreEnvironmentVariable("APOLLO_ROOT_DIR",
-                               original_apollo_root_is_set_,
+    RestoreEnvironmentVariable("APOLLO_ROOT_DIR", original_apollo_root_is_set_,
                                original_apollo_root_);
     RestoreEnvironmentVariable("WHEELOS_ASSET_ROOT",
                                original_asset_root_is_set_,
@@ -83,14 +83,14 @@ class FileTest : public ::testing::Test {
   }
 
   static void SaveEnvironmentVariable(const char* name, bool* was_set,
-                                     std::string* value) {
+                                      std::string* value) {
     const char* original = std::getenv(name);
     *was_set = original != nullptr;
     *value = original == nullptr ? "" : original;
   }
 
   static void RestoreEnvironmentVariable(const char* name, bool was_set,
-                                        const std::string& value) {
+                                         const std::string& value) {
     if (was_set) {
       setenv(name, value.c_str(), 1);
     } else {
@@ -163,8 +163,8 @@ TEST_F(FileTest, ResolveConfigPathUsesWholeFileOverride) {
   setenv("WHEELOS_CONFIG_ROOT", config_root.c_str(), 1);
 
   std::string selected_path;
-  ASSERT_TRUE(ResourceManager::ResolveConfigPath(default_path.string(),
-                                                 &selected_path));
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(
+      "modules/canbus/conf/canbus_conf.pb.txt", &selected_path));
   EXPECT_EQ(fs::canonical(override_path).string(), selected_path);
 }
 
@@ -184,12 +184,51 @@ TEST_F(FileTest, ResolveConfigPathFallsBackToSoftwareDefault) {
   setenv("WHEELOS_CONFIG_ROOT", config_root.c_str(), 1);
 
   std::string selected_path;
-  ASSERT_TRUE(ResourceManager::ResolveConfigPath(default_path.string(),
-                                                 &selected_path));
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(
+      "modules/canbus/conf/canbus_conf.pb.txt", &selected_path));
   EXPECT_EQ(fs::canonical(default_path).string(), selected_path);
 }
 
-TEST_F(FileTest, ResolveAbsoluteApolloPathAgainstConfiguredSoftwareRoot) {
+TEST_F(FileTest, ResolveConfigPathSearchesMultipleRootsInOrder) {
+  const fs::path software = GetTestPath("software");
+  const fs::path first = GetTestPath("first");
+  const fs::path second = GetTestPath("second");
+  const fs::path key("conf/example.pb.txt");
+  for (const auto& root : {software, first, second}) {
+    fs::create_directories((root / key).parent_path());
+    std::ofstream(root / key) << root.string();
+  }
+  setenv("APOLLO_ROOT_DIR", software.c_str(), 1);
+  const std::string roots = first.string() + ":" + second.string();
+  setenv("WHEELOS_CONFIG_ROOT", roots.c_str(), 1);
+  std::string selected;
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(key.string(), &selected));
+  EXPECT_EQ(fs::canonical(first / key).string(), selected);
+  fs::remove(first / key);
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(key.string(), &selected));
+  EXPECT_EQ(fs::canonical(second / key).string(), selected);
+  fs::remove(second / key);
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(key.string(), &selected));
+  EXPECT_EQ(fs::canonical(software / key).string(), selected);
+  setenv("WHEELOS_CONFIG_ROOT", (roots + ":").c_str(), 1);
+  EXPECT_FALSE(ResourceManager::ResolveConfigPath(key.string(), &selected));
+}
+
+TEST_F(FileTest, ResolveExplicitConfigBypassesOverlay) {
+  const fs::path external = GetTestPath("external.pb.txt");
+  std::ofstream(external) << "external";
+  std::string selected;
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(external.string(), &selected));
+  EXPECT_EQ(fs::canonical(external).string(), selected);
+  const std::string relative =
+      fs::relative(external, fs::current_path()).string();
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(relative, &selected));
+  EXPECT_EQ(fs::canonical(external).string(), selected);
+  EXPECT_FALSE(
+      ResourceManager::ResolveConfigPath("./missing.pb.txt", &selected));
+}
+
+TEST_F(FileTest, ResolveAbsolutePathDirectly) {
   const fs::path software_root = GetTestPath("software");
   const fs::path config_root = GetTestPath("assets/vehicles/cargo/config");
   const fs::path default_path =
@@ -205,8 +244,8 @@ TEST_F(FileTest, ResolveAbsoluteApolloPathAgainstConfiguredSoftwareRoot) {
   setenv("WHEELOS_CONFIG_ROOT", config_root.c_str(), 1);
 
   std::string selected_path;
-  ASSERT_TRUE(ResourceManager::ResolveConfigPath(
-      "/apollo/modules/canbus/conf/canbus_conf.pb.txt", &selected_path));
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(default_path.string(),
+                                                 &selected_path));
   EXPECT_EQ(fs::canonical(default_path).string(), selected_path);
 }
 
@@ -238,10 +277,10 @@ TEST_F(FileTest, ResolveConfigPathThroughSoftwareRootAlias) {
   std::string selected_path;
   ASSERT_TRUE(ResourceManager::ResolveConfigPath(
       (software_alias / config_key).string(), &selected_path));
-  EXPECT_EQ(fs::canonical(override_path).string(), selected_path);
-  EXPECT_FALSE(ResourceManager::ResolveConfigPath(
+  EXPECT_EQ(fs::canonical(default_path).string(), selected_path);
+  EXPECT_TRUE(ResourceManager::ResolveConfigPath(
       (outside_alias / config_key).string(), &selected_path));
-  EXPECT_TRUE(selected_path.empty());
+  EXPECT_EQ(fs::canonical(outside_root / config_key).string(), selected_path);
 }
 
 TEST_F(FileTest, ResolveConfigPathRejectsInvalidRootAndTraversal) {
@@ -260,14 +299,13 @@ TEST_F(FileTest, ResolveConfigPathRejectsInvalidRootAndTraversal) {
 
   std::string selected_path;
   setenv("WHEELOS_CONFIG_ROOT", GetTestPath("missing-root").c_str(), 1);
-  EXPECT_FALSE(ResourceManager::ResolveConfigPath(default_path.string(),
-                                                  &selected_path));
+  EXPECT_FALSE(ResourceManager::ResolveConfigPath(
+      "modules/canbus/conf/canbus_conf.pb.txt", &selected_path));
 
   setenv("WHEELOS_CONFIG_ROOT", GetTestPath("assets").c_str(), 1);
-  EXPECT_FALSE(
-      ResourceManager::ResolveConfigPath("modules/../outside.conf",
-                                         &selected_path));
-  EXPECT_FALSE(ResourceManager::ResolveConfigPath(
+  EXPECT_FALSE(ResourceManager::ResolveConfigPath("modules/../outside.conf",
+                                                  &selected_path));
+  EXPECT_TRUE(ResourceManager::ResolveConfigPath(
       (software_root / "modules/../outside.conf").string(), &selected_path));
   EXPECT_FALSE(ResourceManager::ResolveConfigPath(
       (GetTestPath("outside.conf")).string(), &selected_path));
@@ -308,8 +346,8 @@ TEST_F(FileTest, ResolveConfigPathRejectsOverrideSymlinkEscape) {
   setenv("WHEELOS_CONFIG_ROOT", config_root.c_str(), 1);
 
   std::string selected_path;
-  EXPECT_FALSE(ResourceManager::ResolveConfigPath(default_path.string(),
-                                                  &selected_path));
+  EXPECT_FALSE(ResourceManager::ResolveConfigPath(
+      "modules/canbus/conf/canbus_conf.pb.txt", &selected_path));
 }
 
 TEST_F(FileTest, ResolveConfigPathRejectsBrokenOverrideSymlink) {
@@ -330,8 +368,8 @@ TEST_F(FileTest, ResolveConfigPathRejectsBrokenOverrideSymlink) {
   setenv("WHEELOS_CONFIG_ROOT", config_root.c_str(), 1);
 
   std::string selected_path;
-  EXPECT_FALSE(ResourceManager::ResolveConfigPath(default_path.string(),
-                                                  &selected_path));
+  EXPECT_FALSE(ResourceManager::ResolveConfigPath(
+      "modules/canbus/conf/canbus_conf.pb.txt", &selected_path));
 }
 
 TEST_F(FileTest, ResolveConfigPathRejectsDefaultSymlinkEscape) {
@@ -351,8 +389,8 @@ TEST_F(FileTest, ResolveConfigPathRejectsDefaultSymlinkEscape) {
   setenv("WHEELOS_CONFIG_ROOT", config_root.c_str(), 1);
 
   std::string selected_path;
-  EXPECT_FALSE(ResourceManager::ResolveConfigPath(default_path.string(),
-                                                  &selected_path));
+  EXPECT_FALSE(ResourceManager::ResolveConfigPath(
+      "modules/canbus/conf/canbus_conf.pb.txt", &selected_path));
 }
 
 TEST_F(FileTest, ResolveRelativeConfigPathUsesSoftwareRootWithoutOverride) {
@@ -395,7 +433,7 @@ TEST_F(FileTest, ResolveAssetPathUsesConfiguredAssetRoot) {
 
   std::string resolved_path;
   ASSERT_TRUE(ResourceManager::ResolveAssetPath("sites/map/borregas_ave",
-                                               &resolved_path));
+                                                &resolved_path));
   EXPECT_EQ(fs::canonical(map_bundle).string(), resolved_path);
 }
 
@@ -406,8 +444,8 @@ TEST_F(FileTest, ResolveAssetPathAcceptsEmptyDirectory) {
   setenv("WHEELOS_ASSET_ROOT", asset_root.c_str(), 1);
 
   std::string resolved_path;
-  ASSERT_TRUE(
-      ResourceManager::ResolveAssetPath("runtime/models/empty", &resolved_path));
+  ASSERT_TRUE(ResourceManager::ResolveAssetPath("runtime/models/empty",
+                                                &resolved_path));
   EXPECT_EQ(fs::canonical(empty_bundle).string(), resolved_path);
 }
 
@@ -418,8 +456,7 @@ TEST_F(FileTest, ResolveAssetPathRejectsMissingAndEscapingKeys) {
 
   std::string resolved_path;
   EXPECT_FALSE(ResourceManager::ResolveAssetPath(".", &resolved_path));
-  EXPECT_FALSE(
-      ResourceManager::ResolveAssetPath("../outside", &resolved_path));
+  EXPECT_FALSE(ResourceManager::ResolveAssetPath("../outside", &resolved_path));
   EXPECT_FALSE(ResourceManager::ResolveAssetPath("runtime/models/missing",
                                                  &resolved_path));
 }
@@ -454,8 +491,8 @@ TEST_F(FileTest, LoadConfigProtoAndLoadAssetProtoParseResolvedProtos) {
   setenv("WHEELOS_ASSET_ROOT", asset_root.c_str(), 1);
 
   proto::UnitTest loaded_config;
-  ASSERT_TRUE(ResourceManager::LoadConfigProto(
-      "conf/planning/planning.pb.txt", &loaded_config));
+  ASSERT_TRUE(ResourceManager::LoadConfigProto("conf/planning/planning.pb.txt",
+                                               &loaded_config));
   EXPECT_EQ("OverrideConfig", loaded_config.class_name());
 
   proto::UnitTest loaded_asset;
@@ -501,9 +538,7 @@ TEST_F(FileTest, DirectoryModification) {
   EXPECT_TRUE(fs::is_directory(nested_dir));
 
   const auto conflicting_file = GetTestPath("conflicting_file");
-  {
-    std::ofstream ofs(conflicting_file);
-  }
+  { std::ofstream ofs(conflicting_file); }
   EXPECT_FALSE(CreateDirectory(conflicting_file.string()));
   EXPECT_FALSE(CreateDirectories(conflicting_file.string()));
 
@@ -615,9 +650,8 @@ TEST_F(FileTest, Enumeration) {
   { std::ofstream ofs(file1); }
   { std::ofstream ofs(file2); }
 
-  EXPECT_THAT(
-      ListSubPaths(test_root_.string(), FileTypeFilter::All),
-      UnorderedElementsAre(dir1, file1, file2));
+  EXPECT_THAT(ListSubPaths(test_root_.string(), FileTypeFilter::All),
+              UnorderedElementsAre(dir1, file1, file2));
   EXPECT_THAT(ListSubPaths(test_root_.string(), FileTypeFilter::Directories),
               ElementsAre(dir1));
   EXPECT_THAT(ListSubPaths(test_root_.string(), FileTypeFilter::Files),
@@ -682,8 +716,8 @@ TEST_F(FileTest, GetProtoFromFileHonorsExplicitTextFormat) {
 
   proto::UnitTest read_message;
   read_message.set_class_name("unchanged");
-  EXPECT_FALSE(
-      GetProtoFromFile(bin_path.string(), &read_message, ProtoFileFormat::Text));
+  EXPECT_FALSE(GetProtoFromFile(bin_path.string(), &read_message,
+                                ProtoFileFormat::Text));
   EXPECT_EQ(read_message.class_name(), "unchanged");
 }
 
@@ -711,15 +745,14 @@ TEST_F(FileTest, ConfigRootRemainsFixedAfterInitialization) {
       config_root / "modules/canbus/conf/canbus_conf.pb.txt";
   fs::create_directories(default_path.parent_path());
   fs::create_directories(override_path.parent_path());
-  fs::create_directories(other_config_root /
-                         "modules/canbus/conf");
+  fs::create_directories(other_config_root / "modules/canbus/conf");
   {
     std::ofstream default_file(default_path);
     default_file << "default";
     std::ofstream override_file(override_path);
     override_file << "first";
-    std::ofstream other_override_file(
-        other_config_root / "modules/canbus/conf/canbus_conf.pb.txt");
+    std::ofstream other_override_file(other_config_root /
+                                      "modules/canbus/conf/canbus_conf.pb.txt");
     other_override_file << "second";
   }
 
@@ -731,8 +764,8 @@ TEST_F(FileTest, ConfigRootRemainsFixedAfterInitialization) {
   ASSERT_TRUE(ResourceManager::InitializeConfigRoot());
 
   std::string selected_path;
-  ASSERT_TRUE(ResourceManager::ResolveConfigPath(default_path.string(),
-                                                 &selected_path));
+  ASSERT_TRUE(ResourceManager::ResolveConfigPath(
+      "modules/canbus/conf/canbus_conf.pb.txt", &selected_path));
   EXPECT_EQ(fs::canonical(override_path).string(), selected_path);
 }
 

@@ -68,8 +68,7 @@ class ComponentBase : public std::enable_shared_from_this<ComponentBase> {
   }
 
   template <typename T>
-  bool GetProtoConfigFromPath(const std::string& input_path,
-                              T* config) const {
+  bool GetProtoConfigFromPath(const std::string& input_path, T* config) const {
     std::string resolved_path;
     if (!ResolveComponentConfigPath(input_path, &resolved_path)) {
       return false;
@@ -97,36 +96,16 @@ class ComponentBase : public std::enable_shared_from_this<ComponentBase> {
     }
 
     const std::string relative_asset_prefix = "assets/";
-    const std::string absolute_asset_prefix = "/apollo/assets/";
     if (input_path.rfind(relative_asset_prefix, 0) == 0) {
       return common::ResourceManager::ResolveAssetPath(
           input_path.substr(relative_asset_prefix.size()), resolved_path);
     }
-    if (input_path.rfind(absolute_asset_prefix, 0) == 0) {
-      return common::ResourceManager::ResolveAssetPath(
-          input_path.substr(absolute_asset_prefix.size()), resolved_path);
-    }
-
     if (!common::ResourceManager::InitializeConfigRoot()) {
       AERROR << "Failed to initialize config root.";
       return false;
     }
 
-    std::string source_path = input_path;
-    if (source_path[0] != '/') {
-      if (source_path.rfind("conf/", 0) == 0 ||
-          source_path.rfind("dag/", 0) == 0 ||
-          source_path.rfind("launch/", 0) == 0 ||
-          source_path.rfind("modules/", 0) == 0 ||
-          source_path.rfind("cyber/", 0) == 0) {
-        return common::ResourceManager::ResolveConfigPath(source_path,
-                                                          resolved_path);
-      } else {
-        source_path = common::GetAbsolutePath(common::WorkRoot(), source_path);
-      }
-    }
-
-    return common::ResourceManager::ResolveConfigPath(source_path,
+    return common::ResourceManager::ResolveConfigPath(input_path,
                                                       resolved_path);
   }
 

@@ -61,7 +61,7 @@ class RuntimeTest(unittest.TestCase):
             [
                 str(moved / "bin/cyber_launch.py"),
                 "start",
-                str(moved / "launch/example/example.launch"),
+                "launch/example/example.launch",
             ],
         )
 
@@ -96,6 +96,7 @@ class RuntimeTest(unittest.TestCase):
             ({"default_dag": "a", "default_launch": "b"}, ValueError),
             ({"modules": ["example", "example"]}, ValueError),
             ({"required_configs": ["../outside"]}, ValueError),
+            ({"python_imports": ["../outside"]}, ValueError),
             ({"required_assets": {"models/example/model": "invalid"}}, ValueError),
         ):
             with self.subTest(manifest=manifest), self.assertRaises(exception):
@@ -110,11 +111,13 @@ class RuntimeTest(unittest.TestCase):
     def test_component_repository_mappings_merge_and_reject_conflicts(self):
         first = self.file(
             "first.repo_mapping",
-            ",apollo_product_tests,_main\ncamera+,core,wheelos_core+\nshared+,msgs,wheelos_msgs+\n",
+            ",apollo_product_tests,_main\ncamera+,core,wheelos_core+\n"
+            "shared+,msgs,wheelos_msgs+\n",
         )
         second = self.file(
             "second.repo_mapping",
-            ",apollo_product_tests,_main\nlidar+,core,wheelos_core+\nshared+,msgs,wheelos_msgs+\n",
+            ",apollo_product_tests,_main\nlidar+,core,wheelos_core+\n"
+            "shared+,msgs,wheelos_msgs+\n",
         )
         destination = "share/hardware/runfiles/_repo_mapping"
         materializer.materialize(
@@ -318,11 +321,7 @@ class RuntimeTest(unittest.TestCase):
                 self.assertEqual(payload[0], ["argument with spaces", "$x"])
                 self.assertEqual(
                     payload[1],
-                    str(
-                        moved
-                        if name in ("mainboard", "cyber_launch")
-                        else self.directory
-                    ),
+                    str(self.directory),
                 )
                 self.assertEqual(
                     payload[2:],
@@ -351,6 +350,80 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 17, result.stderr)
         self.assertEqual(json.loads(result.stdout)[0], ["space argument"])
 
+    def test_setup_and_wrapper_use_same_tool_precedence(self):
+        inherited = self.tools()
+        for module in ("a", "z"):
+            directory = self.runtime / "bin/modules" / module
+            directory.mkdir(parents=True)
+            for name in ("mainboard", "probe"):
+                executable = directory / name
+                executable.write_text("#!/bin/sh\n")
+                executable.chmod(0o755)
+        expected = [
+            str(self.runtime / "bin/commands/mainboard"),
+            str(self.runtime / "bin/modules/a/probe"),
+        ]
+        env = entry.environment(self.runtime, inherited)
+        self.assertEqual(
+            [shutil.which(name, path=env["PATH"]) for name in ("mainboard", "probe")],
+            expected,
+        )
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1/bin/setup.bash"; command -v mainboard; command -v probe',
+                "test",
+                str(self.runtime),
+            ],
+            env=inherited,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_declared_python_imports_survive_relocation(self):
+        module = self.file("declared_import_fixture.py", 'VALUE = "relocated"\n')
+        tool = self.file(
+            "cyber_node.py",
+            "from declared_import_fixture import VALUE\nprint(VALUE)\n",
+        )
+        materializer.materialize(
+            {
+                "files": [
+                    [module, "python/vendor+/src/declared_import_fixture.py"],
+                    [tool, "bin/cyber_node.py"],
+                ],
+                "python_imports": ["vendor+/src"],
+            },
+            self.runtime,
+        )
+        moved = self.directory / "relocated runtime"
+        self.runtime.rename(moved)
+        shutil.rmtree(self.source)
+        commands = [
+            [str(moved / "bin/commands/cyber_node")],
+            [
+                "bash",
+                "-c",
+                'source "$1/bin/setup.bash"; '
+                "python3 -c 'from declared_import_fixture import VALUE; print(VALUE)'",
+                "test",
+                str(moved),
+            ],
+        ]
+        for command in commands:
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    command,
+                    cwd=self.directory,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(result.stdout.strip(), "relocated")
+
     def test_required_assets_and_explicit_configuration_block_start_only(self):
         model = self.file("model", "weights")
         digest = hashlib.sha256(b"weights").hexdigest()
@@ -370,6 +443,20 @@ class RuntimeTest(unittest.TestCase):
         model_path.parent.mkdir(parents=True)
         shutil.copyfile(model, model_path)
         entry.validate_required(self.runtime, entry.environment(self.runtime, env))
+        empty = self.directory / "empty-overlay"
+        empty.mkdir()
+        env["WHEELOS_CONFIG_ROOT"] = str(empty) + ":" + str(config)
+        entry.validate_required(self.runtime, entry.environment(self.runtime, env))
+        env["WHEELOS_CONFIG_ROOT"] = str(empty)
+        with self.assertRaisesRegex(ValueError, "required runtime input is missing"):
+            entry.validate_required(self.runtime, entry.environment(self.runtime, env))
+        default = self.runtime / "conf/example/reviewed.pb.txt"
+        default.parent.mkdir(parents=True, exist_ok=True)
+        default.write_text("default")
+        env["WHEELOS_CONFIG_ROOT"] = str(empty) + ":" + str(self.runtime)
+        with self.assertRaisesRegex(ValueError, "required config must be external"):
+            entry.validate_required(self.runtime, entry.environment(self.runtime, env))
+        env["WHEELOS_CONFIG_ROOT"] = str(config)
         model_path.write_text("wrong")
         for name in ("mainboard", "cyber_launch", "cyber_recorder", "cyber_monitor"):
             result = subprocess.run(
@@ -381,13 +468,54 @@ class RuntimeTest(unittest.TestCase):
             )
             self.assertEqual(
                 result.returncode,
-                17 if name in ("cyber_recorder", "cyber_monitor") else 1,
+                1 if name == "mainboard" else 17,
                 result.stderr,
             )
         model_path.unlink()
         model_path.symlink_to(model)
         with self.assertRaisesRegex(ValueError, "escapes root"):
             entry.validate_required(self.runtime, entry.environment(self.runtime, env))
+
+    def test_launch_validates_each_mainboard_with_child_environment(self):
+        mainboard = self.file("mainboard", "#!/bin/sh\nexit 0\n")
+        Path(mainboard).chmod(0o755)
+        launcher = (
+            Path(__file__).resolve().parents[1]
+            / "cyber/tools/cyber_launch/cyber_launch.py"
+        )
+        materializer.materialize(
+            {
+                "files": [
+                    [mainboard, "bin/mainboard"],
+                    [str(launcher), "bin/cyber_launch.py"],
+                ],
+                "required_configs": ["conf/example/reviewed.pb.txt"],
+            },
+            self.runtime,
+        )
+        good = self.directory / "good"
+        bad = self.directory / "bad"
+        (good / "conf/example").mkdir(parents=True)
+        (good / "conf/example/reviewed.pb.txt").write_text("reviewed")
+        bad.mkdir()
+        launch = self.directory / "test.launch"
+        env = {"PATH": os.environ["PATH"], "WHEELOS_CONFIG_ROOT": str(bad)}
+        for overlay, expected in ((good, 0), (bad, 1)):
+            launch.write_text(
+                "<cyber><module><name>test</name>"
+                "<process_name>test</process_name><type>library</type>"
+                "<dag_conf>dag/test.dag</dag_conf><environment>"
+                f"<WHEELOS_CONFIG_ROOT>{overlay}</WHEELOS_CONFIG_ROOT>"
+                "</environment></module></cyber>"
+            )
+            result = subprocess.run(
+                [str(self.runtime / "bin/commands/cyber_launch"), "start", str(launch)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_entry_selection_and_overlay_keys(self):
         self.runtime.mkdir()
@@ -396,7 +524,7 @@ class RuntimeTest(unittest.TestCase):
             [
                 str(self.runtime / "bin/mainboard"),
                 "-d",
-                str(self.runtime / "override.dag"),
+                "override.dag",
                 "-p",
                 "x",
             ],

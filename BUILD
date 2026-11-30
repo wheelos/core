@@ -1,9 +1,43 @@
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_pkg//:pkg.bzl", "pkg_deb", "pkg_tar")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
+load("//runtime:product.bzl", "runtime_product")
 load("//tools/sdk:cc_headers.bzl", "cc_sdk_headers")
 
 package(default_visibility = ["//:internal"])
+
+runtime_product(
+    name = "core",
+    modules = [],
+    visibility = ["//visibility:public"],
+)
+
+pkg_tar(
+    name = "core_deb_data",
+    srcs = [":core_files"],
+    package_dir = "/opt/wheelos/core",
+)
+
+pkg_deb(
+    name = "core_deb",
+    architecture = "amd64",
+    data = ":core_deb_data",
+    depends = [
+        "libatomic1",
+        "libc6 (>= 2.35)",
+        "libgcc-s1",
+        "libstdc++6",
+        "libtinfo6",
+        "python3 (>= 3.10)",
+        "python3 (<< 3.11)",
+        "zlib1g",
+    ],
+    description = "WheelOS standalone Core product runtime",
+    maintainer = "WheelOS",
+    package = "wheelos-core",
+    version = "1.0.6",
+    visibility = ["//visibility:public"],
+)
 
 package_group(
     name = "internal",

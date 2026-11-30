@@ -34,9 +34,9 @@ def command(root, arguments):
             "python3",
             str(root / "bin/cyber_launch.py"),
             "start",
-            str(root / launch),
+            launch,
         ]
-    return [str(root / "bin/mainboard"), "-d", str(root / dag), *extra]
+    return [str(root / "bin/mainboard"), "-d", dag, *extra]
 
 
 def environment(root, inherited=None):
@@ -62,6 +62,9 @@ def environment(root, inherited=None):
     paths = [str(python)]
     if python.is_dir():
         paths.extend(str(path) for path in sorted(python.iterdir()) if path.is_dir())
+    imports = root / "share/core/python_imports"
+    if imports.is_file():
+        paths.extend(str(python / key) for key in imports.read_text().splitlines())
     env["PYTHONPATH"] = os.pathsep.join(paths)
     if "GLOG_log_dir" not in env:
         env.setdefault("GLOG_logtostderr", "1")
@@ -71,7 +74,7 @@ def environment(root, inherited=None):
     return env
 
 
-def _required_path(root, key):
+def _validate_required_key(key):
     if (
         not key
         or key.startswith("/")
@@ -79,10 +82,32 @@ def _required_path(root, key):
         or any(part in ("", ".", "..") for part in key.split("/"))
     ):
         raise ValueError(f"unsafe required runtime key: {key!r}")
+
+
+def _required_path(root, key):
+    _validate_required_key(key)
     path = (root / key).resolve()
     if not path.is_relative_to(root) or not path.is_file():
         raise ValueError(f"required runtime input is missing or escapes root: {key}")
     return path
+
+
+def _optional_required_path(root, key):
+    _validate_required_key(key)
+    path = root
+    parts = key.split("/")
+    for index, part in enumerate(parts):
+        path /= part
+        if not os.path.lexists(path):
+            return None
+        resolved = path.resolve()
+        if not resolved.is_relative_to(root) or not path.exists():
+            raise ValueError(
+                f"required runtime input is missing or escapes root: {key}"
+            )
+        if index < len(parts) - 1 and not path.is_dir():
+            raise ValueError(f"required runtime input parent is not a directory: {key}")
+    return _required_path(root, key)
 
 
 def validate_required(root, env):
@@ -98,13 +123,27 @@ def validate_required(root, env):
         if not keys:
             continue
         configured = env.get(variable, default)
-        if not configured or not Path(configured).is_absolute():
+        roots = configured.split(os.pathsep) if configured else []
+        if not roots or any(not item or not Path(item).is_absolute() for item in roots):
             raise ValueError(f"{variable} must be an explicit absolute directory")
-        selected = Path(configured).resolve()
-        if not selected.is_dir():
-            raise ValueError(f"{variable} is not a directory: {selected}")
+        if variable == "WHEELOS_ASSET_ROOT" and len(roots) != 1:
+            raise ValueError(f"{variable} must be a single absolute directory")
+        selected = [Path(item).resolve() for item in roots]
+        if any(not item.is_dir() for item in selected):
+            raise ValueError(f"{variable} contains a missing directory")
         for key in keys:
-            path = _required_path(selected, key)
+            path = None
+            for candidate in selected:
+                path = _optional_required_path(candidate, key)
+                if path is None:
+                    continue
+                break
+            if path is None:
+                raise ValueError(f"required runtime input is missing: {key}")
+            if variable == "WHEELOS_CONFIG_ROOT" and path.is_relative_to(
+                Path(root).resolve()
+            ):
+                raise ValueError(f"required config must be external: {key}")
             if variable == "WHEELOS_ASSET_ROOT":
                 digest = hashlib.sha256()
                 with path.open("rb") as stream:
@@ -120,8 +159,8 @@ def main():
     root = Path(__file__).resolve().parents[2]
     arguments = command(root, sys.argv[1:])
     env = environment(root)
-    validate_required(root, env)
-    os.chdir(root)
+    if arguments[0] != "python3":
+        validate_required(root, env)
     os.execvpe(arguments[0], arguments, env)
 
 
