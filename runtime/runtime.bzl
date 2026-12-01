@@ -250,7 +250,7 @@ def _layout_impl(ctx):
     product_entries = _mapped_files(ctx.attr.files)
     product_overrides = {}
     for file, destination in product_entries:
-        if destination.startswith("bin/") or destination == "conf/runtime.json" or destination.startswith("share/core/"):
+        if destination.startswith("bin/") or destination in ["conf/runtime.json", "conf/core/runtime.env"] or destination.startswith("share/core/"):
             fail("reserved core runtime destination: " + destination)
         if _overridable_module_config(destination) and not file.is_directory:
             product_overrides[destination] = True

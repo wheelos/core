@@ -137,6 +137,64 @@ SHM notifier, not only their domain and message schemas; pass a common Cyber
 configuration root to each participating process when product defaults differ.
 Library-load failures reject mainboard startup even for a load-only DAG.
 
+## Runtime environment settings
+
+Every runtime includes `conf/core/runtime.env`, a commented, case-sensitive
+INI file of common environment settings. Its defaults select Cyber domain 80,
+disable `sysmo_start`, and set `TERM=xterm-256color` only when `TERM` is unset
+or empty so interactive tools such as `cyber_monitor` have a terminal type.
+Existing nonempty `TERM` values are preserved. If `TERMINFO` is unset, setup and
+wrappers look for that terminal entry in `/etc/terminfo`, `/lib/terminfo`, and
+`/usr/share/terminfo` and select the first matching directory. An explicitly
+set `TERMINFO` wins. The terminal entry must be installed on the host. Optional
+IP, logging, terminfo override and Bash completion settings are shown in the
+file.
+
+To keep changes outside the runtime installation or package upgrades, create an
+external INI file with a `[defaults]` section and set its path before sourcing
+setup or invoking a wrapper:
+
+```ini
+[defaults]
+CYBER_DOMAIN_ID = 91
+GLOG_log_dir = /var/log/wheelos
+```
+
+```bash
+export WHEELOS_RUNTIME_ENV_FILE=/etc/wheelos/runtime.env
+source /path/to/runtime/bin/setup.bash
+```
+
+An inherited environment variable wins over the external file, which wins over
+the shipped defaults. The parser accepts only the settings listed in the
+shipped file, rejects empty values and malformed files, and never executes
+shell syntax. An explicitly specified missing file is an error. Re-source setup
+after changing the file. `WHEELOS_CONFIG_ROOT` remains a separate overlay for
+Cyber and module configuration, not an environment file selector.
+
+When `GLOG_log_dir` is unset, wrappers and setup default `GLOG_logtostderr` to
+`1`; a configured log directory must already exist and be writable. An
+explicitly inherited `GLOG_logtostderr` still takes precedence, so set it to `0`
+if file logging is desired and the caller previously selected stderr logging.
+No log directory is created automatically. `CYBER_IP` is unset by default:
+setting it changes discovery/network behavior and must match the deployment.
+Set `WHEELOS_CYBER_COMPLETION = 1` to load Bash completion in interactive
+shells that source setup; it does not affect command wrappers.
+
+Setup tracks the defaults it exported so re-sourcing or switching runtimes
+replaces unchanged defaults but preserves values explicitly changed by the
+caller. Switching directly to another runtime's wrapper also replaces managed
+runtime-specific defaults; domain and IP remain inherited across processes to
+preserve the existing network contract. Launch `<environment>` values are
+explicit overrides. An explicit assignment equal to an already-exported
+default cannot be distinguished from an unchanged default in a shell; set it
+before the first setup if it must remain an override across runtime switches.
+The `WHEELOS_RUNTIME_ENV_DEFAULTS` variable is internal bookkeeping, not a
+user configuration interface.
+
+This configuration is for assembled runtime setup and wrappers; it does not
+change the standalone `pycyber` wheel's bootstrap.
+
 Core commands precede module tool directories in PATH; module directories
 follow in name order for both setup and wrappers. For a `cyber_launch` module
 using another runtime's `bin/commands/mainboard` wrapper, inherited

@@ -2,10 +2,145 @@
 """Entrypoint shared by source, installed, and packaged runtimes."""
 
 import argparse
+import configparser
 import hashlib
 import json
 import os
+import re
+import sys
 from pathlib import Path
+
+ENV_KEYS = frozenset(
+    (
+        "CYBER_DOMAIN_ID",
+        "CYBER_IP",
+        "GLOG_log_dir",
+        "GLOG_logtostderr",
+        "GLOG_alsologtostderr",
+        "GLOG_colorlogtostderr",
+        "GLOG_minloglevel",
+        "GLOG_v",
+        "TERM",
+        "TERMINFO",
+        "WHEELOS_CYBER_COMPLETION",
+        "sysmo_start",
+    )
+)
+ENV_STATE = "WHEELOS_RUNTIME_ENV_DEFAULTS"
+SHARED_NETWORK_KEYS = frozenset(("CYBER_DOMAIN_ID", "CYBER_IP"))
+
+
+def _read_environment_file(path):
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str
+    try:
+        with path.open(encoding="utf-8") as stream:
+            parser.read_file(stream)
+    except configparser.Error as error:
+        raise ValueError(f"invalid environment file {path}: {error}") from error
+    if parser.defaults() or parser.sections() != ["defaults"]:
+        raise ValueError(f"environment file {path} must contain only [defaults]")
+    values = dict(parser.items("defaults"))
+    for key, value in values.items():
+        if key not in ENV_KEYS:
+            raise ValueError(f"unknown environment setting {key} in {path}")
+        if not value or "\n" in value or "\x00" in value:
+            raise ValueError(f"invalid value for {key} in {path}")
+        if key in (
+            "CYBER_DOMAIN_ID",
+            "sysmo_start",
+            "GLOG_logtostderr",
+            "GLOG_alsologtostderr",
+            "GLOG_colorlogtostderr",
+            "GLOG_minloglevel",
+            "GLOG_v",
+            "WHEELOS_CYBER_COMPLETION",
+        ):
+            try:
+                int(value)
+            except ValueError as error:
+                raise ValueError(f"invalid integer for {key} in {path}") from error
+    return values
+
+
+def _configured_environment(root, inherited, *, shell=False):
+    env = dict(inherited)
+    root = str(Path(root).resolve())
+    try:
+        state = json.loads(env.pop(ENV_STATE, "{}"))
+        if not isinstance(state, dict) or not isinstance(state.get("values", {}), dict):
+            state = {}
+    except (ValueError, TypeError):
+        state = {}
+    old_values = state.get("values", {})
+    switching = state.get("root") != root
+    managed = {}
+    for key, value in old_values.items():
+        if key not in ENV_KEYS or not isinstance(value, str) or env.get(key) != value:
+            continue
+        if shell or (switching and key not in SHARED_NETWORK_KEYS):
+            env.pop(key, None)
+        else:
+            managed[key] = value
+
+    values = _read_environment_file(Path(root) / "conf/core/runtime.env")
+    override = env.get("WHEELOS_RUNTIME_ENV_FILE")
+    if override is not None:
+        if not override:
+            raise ValueError("WHEELOS_RUNTIME_ENV_FILE must not be empty")
+        values.update(_read_environment_file(Path(override)))
+    if ("GLOG_log_dir" in env or "GLOG_log_dir" in values) and (
+        managed.get("GLOG_logtostderr") == "1"
+    ):
+        env.pop("GLOG_logtostderr", None)
+        managed.pop("GLOG_logtostderr", None)
+    for key, value in values.items():
+        if key not in env or (key == "TERM" and not env[key]):
+            env[key] = value
+            managed[key] = value
+    terminal = env.get("TERM", "")
+    if "TERMINFO" not in env and re.fullmatch(r"[a-zA-Z0-9_.+-]+", terminal):
+        for directory in ("/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo"):
+            base = Path(directory)
+            if any(
+                (base / prefix / terminal).is_file()
+                for prefix in (terminal[0], format(ord(terminal[0]), "x"))
+            ):
+                env["TERMINFO"] = directory
+                managed["TERMINFO"] = directory
+                break
+    if "GLOG_log_dir" not in env and "GLOG_logtostderr" not in env:
+        env["GLOG_logtostderr"] = "1"
+        managed["GLOG_logtostderr"] = "1"
+    env[ENV_STATE] = json.dumps(
+        {"root": root, "values": managed}, separators=(",", ":")
+    )
+    return env
+
+
+def shell_environment(root, *, clear=False):
+    if clear:
+        env = dict(os.environ)
+        try:
+            state = json.loads(env.pop(ENV_STATE, "{}"))
+            values = state.get("values", {}) if isinstance(state, dict) else {}
+            if isinstance(values, dict):
+                for key, value in values.items():
+                    if (
+                        key in ENV_KEYS
+                        and isinstance(value, str)
+                        and env.get(key) == value
+                    ):
+                        env.pop(key)
+        except (ValueError, TypeError):
+            pass
+    else:
+        env = _configured_environment(root, os.environ, shell=True)
+    for key in sorted(ENV_KEYS | {ENV_STATE}):
+        if key not in env and key in os.environ:
+            print("-" + key)
+        elif key in env and env[key] != os.environ.get(key):
+            print("+" + key + "=" + env[key])
 
 
 def command(root, arguments):
@@ -42,7 +177,7 @@ def command(root, arguments):
 def environment(root, inherited=None):
     """Use one work/config root, never the caller's Bazel library cache."""
     root = Path(root).resolve()
-    env = dict(os.environ if inherited is None else inherited)
+    env = _configured_environment(root, os.environ if inherited is None else inherited)
     env["APOLLO_ROOT_DIR"] = env["CYBER_PATH"] = str(root)
     env["WHEELOS_RUNTIME_ROOT"] = str(root)
     env.setdefault("WHEELOS_ASSET_ROOT", str(root / "assets"))
@@ -66,8 +201,6 @@ def environment(root, inherited=None):
     if imports.is_file():
         paths.extend(str(python / key) for key in imports.read_text().splitlines())
     env["PYTHONPATH"] = os.pathsep.join(paths)
-    if "GLOG_log_dir" not in env:
-        env.setdefault("GLOG_logtostderr", "1")
     # A caller's Bazel runfiles must not redirect installed Python programs.
     for key in ("RUNFILES_DIR", "RUNFILES_MANIFEST_FILE", "JAVA_RUNFILES"):
         env.pop(key, None)
@@ -154,11 +287,18 @@ def validate_required(root, env):
 
 
 def main():
-    import sys
-
     root = Path(__file__).resolve().parents[2]
+    if sys.argv[1:] in (["--shell-env"], ["--clear-env"]):
+        try:
+            shell_environment(root, clear=sys.argv[1] == "--clear-env")
+        except (OSError, ValueError) as error:
+            sys.exit(f"runtime environment: {error}")
+        return
     arguments = command(root, sys.argv[1:])
-    env = environment(root)
+    try:
+        env = environment(root)
+    except (OSError, ValueError) as error:
+        sys.exit(f"runtime environment: {error}")
     if arguments[0] != "python3":
         validate_required(root, env)
     os.execvpe(arguments[0], arguments, env)

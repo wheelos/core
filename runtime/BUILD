@@ -11,6 +11,7 @@ package(default_visibility = ["//visibility:public"])
 exports_files([
     "materialize_runtime.py",
     "runtime_entry.py",
+    "runtime.env",
     "install.bzl",
     "runtime.bzl",
     "product.bzl",
@@ -23,12 +24,20 @@ py_library(
         "materialize_runtime.py",
         "runtime_entry.py",
     ],
+    data = [
+        "runtime.env",
+        "//cyber/tools:cyber_tools_auto_complete.bash",
+    ],
 )
 
 py_binary(
     name = "materialize_runtime",
     srcs = ["materialize_runtime.py"],
-    data = ["runtime_entry.py"],
+    data = [
+        "runtime.env",
+        "runtime_entry.py",
+        "//cyber/tools:cyber_tools_auto_complete.bash",
+    ],
 )
 
 py_library(
@@ -48,7 +57,10 @@ py_library(
 py_test(
     name = "materialize_runtime_test",
     srcs = ["materialize_runtime_test.py"],
-    data = ["//cyber/tools/cyber_launch:cyber_launch.py"],
+    data = [
+        "//:shell_env_scripts",
+        "//cyber/tools/cyber_launch:cyber_launch.py",
+    ],
     deps = [":runtime_support"],
 )
 
@@ -135,4 +147,10 @@ py_test(
     srcs = ["runtime_library_test.py"],
     data = [":fixture_layout"],
     deps = [":runtime_support"],
+)
+
+py_test(
+    name = "runtime_monitor_test",
+    srcs = ["runtime_monitor_test.py"],
+    data = ["//:core"],
 )

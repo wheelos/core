@@ -383,6 +383,163 @@ class RuntimeTest(unittest.TestCase):
         )
         self.assertEqual(result.stdout.splitlines(), expected)
 
+    def test_environment_config_for_setup_and_direct_commands(self):
+        fake = self.file(
+            "env_probe",
+            "#!/usr/bin/env python3\n"
+            "import json, os\n"
+            "keys = ('CYBER_DOMAIN_ID', 'CYBER_IP', 'TERM', 'TERMINFO', "
+            "'sysmo_start', 'GLOG_log_dir', 'GLOG_logtostderr', "
+            "'GLOG_minloglevel')\n"
+            "print(json.dumps({key: os.getenv(key) for key in keys}))\n",
+        )
+        Path(fake).chmod(0o755)
+        materializer.materialize({"files": [[fake, "bin/cyber_monitor"]]}, self.runtime)
+        override = self.directory / "config with spaces.ini"
+        override.write_text(
+            "[defaults]\nCYBER_DOMAIN_ID = 91\nCYBER_IP = 10.1.2.3\n"
+            "GLOG_log_dir = /tmp/log with spaces\nGLOG_minloglevel = 2\n"
+        )
+        env = {
+            "PATH": os.environ["PATH"],
+            "WHEELOS_RUNTIME_ENV_FILE": str(override),
+            "CYBER_DOMAIN_ID": "42",
+            "TERM": "",
+        }
+        expected = {
+            "CYBER_DOMAIN_ID": "42",
+            "CYBER_IP": "10.1.2.3",
+            "TERM": "xterm-256color",
+            "TERMINFO": entry._configured_environment(
+                self.runtime, {"TERM": "xterm-256color"}
+            ).get("TERMINFO"),
+            "sysmo_start": "0",
+            "GLOG_log_dir": "/tmp/log with spaces",
+            "GLOG_logtostderr": None,
+            "GLOG_minloglevel": "2",
+        }
+        commands = (
+            [str(self.runtime / "bin/commands/cyber_monitor")],
+            [
+                "bash",
+                "-c",
+                'source "$1/bin/setup.bash" || exit; cyber_monitor',
+                "test",
+                str(self.runtime),
+            ],
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    command, env=env, capture_output=True, text=True, check=True
+                )
+                self.assertEqual(json.loads(result.stdout), expected)
+        env["TERM"] = "screen-256color"
+        result = subprocess.run(
+            commands[0], env=env, capture_output=True, text=True, check=True
+        )
+        self.assertEqual(json.loads(result.stdout)["TERM"], "screen-256color")
+
+    def test_environment_reload_switch_and_clear(self):
+        materializer.materialize({}, self.runtime)
+        other = self.directory / "other"
+        materializer.materialize({}, other)
+        (other / "conf/core/runtime.env").write_text(
+            "[defaults]\nCYBER_DOMAIN_ID = 81\nsysmo_start = 1\n"
+            "TERM = xterm-256color\nGLOG_minloglevel = 2\n"
+        )
+        env = {"PATH": os.environ["PATH"], "TERM": "screen"}
+        command = (
+            'source "$1/bin/setup.bash" || exit; '
+            'source "$2/bin/setup.bash" || exit; '
+            "python3 -c 'import json,os; print(json.dumps("
+            '[os.getenv("CYBER_DOMAIN_ID"),os.getenv("sysmo_start"),'
+            'os.getenv("TERM"),os.getenv("GLOG_minloglevel")]))\''
+        )
+        result = subprocess.run(
+            ["bash", "-c", command, "test", str(self.runtime), str(other)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(result.stdout), ["81", "1", "screen", "2"])
+        parent = entry.environment(self.runtime, env)
+        child = entry.environment(other, parent)
+        self.assertEqual(child["CYBER_DOMAIN_ID"], "80")
+        self.assertEqual(child["sysmo_start"], "1")
+        self.assertEqual(child["GLOG_minloglevel"], "2")
+        changed = dict(parent, sysmo_start="7")
+        self.assertEqual(entry.environment(other, changed)["sysmo_start"], "7")
+
+        script = (
+            'source "$1/bin/setup.bash" || exit; '
+            'source "$2"; _wheelos_clear_runtime_env; '
+            "python3 -c 'import json,os; print(json.dumps("
+            '[os.getenv("CYBER_DOMAIN_ID"),os.getenv("sysmo_start"),'
+            'os.getenv("TERM"),os.getenv("WHEELOS_RUNTIME_ENV_DEFAULTS")]))\''
+        )
+        container_script = (
+            Path(__file__).resolve().parents[1] / "scripts/env/container_bashrc.sh"
+        )
+        result = subprocess.run(
+            ["bash", "-c", script, "test", str(self.runtime), str(container_script)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(result.stdout), [None, None, "screen", None])
+
+    def test_completion_is_opt_in_for_interactive_setup(self):
+        materializer.materialize({}, self.runtime)
+        override = self.directory / "completion.ini"
+        override.write_text("[defaults]\nWHEELOS_CYBER_COMPLETION = 1\n")
+        result = subprocess.run(
+            [
+                "bash",
+                "--noprofile",
+                "--norc",
+                "-ic",
+                'source "$1/bin/setup.bash" && complete -p cyber_launch',
+                "test",
+                str(self.runtime),
+            ],
+            env={
+                "PATH": os.environ["PATH"],
+                "WHEELOS_RUNTIME_ENV_FILE": str(override),
+            },
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("_cyber_launch_complete", result.stdout)
+
+    def test_invalid_environment_config_fails_before_setup_or_execution(self):
+        env = self.tools()
+        override = self.directory / "invalid.ini"
+        env["WHEELOS_RUNTIME_ENV_FILE"] = str(override)
+        commands = (
+            [str(self.runtime / "bin/commands/mainboard")],
+            [
+                "bash",
+                "-c",
+                'source "$1/bin/setup.bash" || exit 23; exit 0',
+                "test",
+                str(self.runtime),
+            ],
+        )
+        for contents in (None, "[defaults]\nUNKNOWN = 1\n", "[defaults]\nTERM =\n"):
+            if contents is not None:
+                override.write_text(contents)
+            for command in commands:
+                with self.subTest(contents=contents, command=command):
+                    result = subprocess.run(
+                        command, env=env, capture_output=True, text=True
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("runtime environment:", result.stderr)
+
     def test_declared_python_imports_survive_relocation(self):
         module = self.file("declared_import_fixture.py", 'VALUE = "relocated"\n')
         tool = self.file(
@@ -516,6 +673,48 @@ class RuntimeTest(unittest.TestCase):
                 timeout=15,
             )
             self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_launch_explicit_value_wins_in_another_runtime(self):
+        output = self.directory / "child-environment.json"
+        executable = self.file(
+            "child-mainboard",
+            "#!/usr/bin/env python3\n"
+            "import json, os\n"
+            "from pathlib import Path\n"
+            "Path(os.environ['OUTPUT']).write_text(json.dumps("
+            "[os.environ['sysmo_start'], os.environ['CYBER_DOMAIN_ID']]))\n",
+        )
+        Path(executable).chmod(0o755)
+        child = self.directory / "child"
+        materializer.materialize({"files": [[executable, "bin/mainboard"]]}, child)
+        (child / "conf/core/runtime.env").write_text(
+            "[defaults]\nCYBER_DOMAIN_ID = 81\nsysmo_start = 1\nTERM = xterm-256color\n"
+        )
+        launcher = (
+            Path(__file__).resolve().parents[1]
+            / "cyber/tools/cyber_launch/cyber_launch.py"
+        )
+        materializer.materialize(
+            {"files": [[str(launcher), "bin/cyber_launch.py"]]}, self.runtime
+        )
+        launch = self.directory / "test.launch"
+        launch.write_text(
+            "<cyber><module><name>test</name>"
+            "<process_name>test</process_name><type>library</type>"
+            f"<executable>{child}/bin/commands/mainboard</executable>"
+            "<dag_conf>dag/test.dag</dag_conf><environment>"
+            f"<OUTPUT>{output}</OUTPUT><sysmo_start>0</sysmo_start>"
+            "</environment></module></cyber>"
+        )
+        result = subprocess.run(
+            [str(self.runtime / "bin/commands/cyber_launch"), "start", str(launch)],
+            env={"PATH": os.environ["PATH"]},
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(output.read_text()), ["0", "80"])
 
     def test_entry_selection_and_overlay_keys(self):
         self.runtime.mkdir()

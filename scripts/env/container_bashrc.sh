@@ -28,6 +28,17 @@ _wheelos_strip_path() {
 }
 
 _wheelos_clear_runtime_env() {
+  local runtime="${_wheelos_loaded_runtime:-${WHEELOS_RUNTIME_ROOT:-}}"
+  local changes change
+  if [[ -f "${runtime}/share/core/runtime_entry.py" ]] &&
+      changes="$(python3 "${runtime}/share/core/runtime_entry.py" --clear-env)"; then
+    while IFS= read -r change; do
+      case "$change" in
+        +*) export "${change:1}" ;;
+        -*) unset "${change:1}" ;;
+      esac
+    done <<< "$changes"
+  fi
   _wheelos_strip_path "${_wheelos_loaded_runtime:-${WHEELOS_RUNTIME_ROOT:-}}"
   unset APOLLO_ROOT_DIR CYBER_PATH WHEELOS_RUNTIME_ROOT WHEELOS_ASSET_ROOT \
     WHEELOS_CONFIG_ROOT WHEELOS_RUNTIME_LIBRARY_PATH \
@@ -53,7 +64,9 @@ _wheelos_sync_active_runtime() {
   fi
   _wheelos_strip_path "${_wheelos_loaded_runtime:-${WHEELOS_RUNTIME_ROOT:-}}"
   # shellcheck source=/dev/null
-  source "${resolved}/bin/setup.bash"
+  if ! source "${resolved}/bin/setup.bash"; then
+    return 1
+  fi
   _wheelos_loaded_runtime="${resolved}"
 }
 
@@ -65,10 +78,14 @@ use-runtime() {
   fi
   "${_wheelos_use_runtime_bin}" "$@" || return $?
   _wheelos_loaded_runtime=""
-  _wheelos_sync_active_runtime
+  if ! _wheelos_sync_active_runtime; then
+    return 1
+  fi
 }
 
-_wheelos_sync_active_runtime
+if ! _wheelos_sync_active_runtime; then
+  return 1
+fi
 if [[ ";${PROMPT_COMMAND:-};" != *";_wheelos_sync_active_runtime;"* ]]; then
   PROMPT_COMMAND="_wheelos_sync_active_runtime${PROMPT_COMMAND:+;${PROMPT_COMMAND}}"
 fi

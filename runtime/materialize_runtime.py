@@ -57,7 +57,10 @@ import sys
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / "share/core"))
 from runtime_entry import environment, validate_required
-env = environment(root)
+try:
+    env = environment(root)
+except (OSError, ValueError) as error:
+    sys.exit(f"runtime environment: {{error}}")
 target = root / "bin/{target}"
 if {name!r} == "mainboard":
     validate_required(root, env)
@@ -84,7 +87,10 @@ depth = {len(PurePosixPath(destination).parts) - 1}
 root = Path(__file__).resolve().parents[depth]
 sys.path.insert(0, str(root / "share/core"))
 from runtime_entry import environment
-env = environment(root)
+try:
+    env = environment(root)
+except (OSError, ValueError) as error:
+    sys.exit(f"runtime environment: {{error}}")
 env["RUNFILES_DIR"] = str(root / {destination + ".runfiles"!r})
 target = str(root / {destination + ".real"!r})
 {python}
@@ -94,6 +100,17 @@ os.execve(target, [target, *sys.argv[1:]], env)
 
 SETUP = """#!/usr/bin/env bash
 _wheelos_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+if ! _wheelos_changes="$(python3 \
+"$_wheelos_root/share/core/runtime_entry.py" --shell-env)"; then
+  unset _wheelos_root _wheelos_changes
+  return 1
+fi
+while IFS= read -r _wheelos_change; do
+  case "$_wheelos_change" in
+    +*) export "${_wheelos_change:1}" ;;
+    -*) unset "${_wheelos_change:1}" ;;
+  esac
+done <<< "$_wheelos_changes"
 export APOLLO_ROOT_DIR="$_wheelos_root" CYBER_PATH="$_wheelos_root"
 export WHEELOS_RUNTIME_ROOT="$_wheelos_root"
 export WHEELOS_ASSET_ROOT="${WHEELOS_ASSET_ROOT-$_wheelos_root/assets}"
@@ -122,11 +139,11 @@ _wheelos_add_modules() {
 _wheelos_add_modules
 unset -f _wheelos_add_modules
 export PATH="$_wheelos_path${PATH:+:$PATH}"
-if [[ ! -v GLOG_log_dir ]]; then
-  export GLOG_logtostderr="${GLOG_logtostderr-1}"
+if [[ "${WHEELOS_CYBER_COMPLETION:-0}" == 1 && $- == *i* ]]; then
+  source "$_wheelos_root/share/core/cyber_tools_auto_complete.bash"
 fi
 unset RUNFILES_DIR RUNFILES_MANIFEST_FILE JAVA_RUNFILES
-unset _wheelos_root _wheelos_python _wheelos_path
+unset _wheelos_root _wheelos_python _wheelos_path _wheelos_changes _wheelos_change
 """
 
 
@@ -168,6 +185,7 @@ def materialize(manifest, root, mode_manifest=None):
             )
             + "\n"
         ),
+        "conf/core/runtime.env": Path(__file__).with_name("runtime.env").read_text(),
         "bin/setup.bash": SETUP,
         "bin/run": (
             "#!/usr/bin/env python3\n"
@@ -181,6 +199,9 @@ def materialize(manifest, root, mode_manifest=None):
         "share/core/runtime_entry.py": Path(__file__)
         .with_name("runtime_entry.py")
         .read_text(),
+        "share/core/cyber_tools_auto_complete.bash": (
+            Path(__file__).parent.parent / "cyber/tools/cyber_tools_auto_complete.bash"
+        ).read_text(),
     }
     if manifest.get("default_dag") and manifest.get("default_launch"):
         raise ValueError("default_dag and default_launch are mutually exclusive")

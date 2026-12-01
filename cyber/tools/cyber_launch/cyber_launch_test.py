@@ -14,6 +14,19 @@ import cyber_launch
 
 
 class LaunchProcessTest(unittest.TestCase):
+    def test_explicit_launch_environment_clears_managed_default_ownership(self):
+        state = {"root": "/parent", "values": {"sysmo_start": "0", "TERM": "xterm"}}
+        env = {
+            "WHEELOS_RUNTIME_ENV_DEFAULTS": json.dumps(state),
+            "sysmo_start": "0",
+            "TERM": "xterm",
+        }
+        cyber_launch._apply_explicit_environment(env, {"sysmo_start": "0"})
+        self.assertEqual(env["sysmo_start"], "0")
+        self.assertEqual(
+            json.loads(env["WHEELOS_RUNTIME_ENV_DEFAULTS"])["values"], {"TERM": "xterm"}
+        )
+
     def test_config_resolution_order_and_explicit_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -196,7 +209,8 @@ class LaunchProcessTest(unittest.TestCase):
             self.assertNotEqual(os.environ.get("LAUNCH_TEST_VALUE"), "child")
 
     def test_shared_process_requires_matching_options(self):
-        root = ET.fromstring("""
+        root = ET.fromstring(
+            """
             <cyber>
               <module><process_name>same</process_name>
                 <executable>/one</executable><arg>two words</arg>
@@ -205,7 +219,8 @@ class LaunchProcessTest(unittest.TestCase):
                 <executable>/one</executable><arg>two words</arg>
                 <environment><VALUE>one</VALUE></environment></module>
             </cyber>
-        """)
+        """
+        )
         self.assertEqual(
             cyber_launch._validate_process_options(root)["same"]["extra_args"],
             ["two words"],

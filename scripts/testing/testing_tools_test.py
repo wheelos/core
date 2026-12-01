@@ -565,6 +565,35 @@ class ContainerEnvScriptsTest(unittest.TestCase):
             )
             self.assertNotEqual(invalid.returncode, 0)
 
+    def test_invalid_active_runtime_setup_propagates_error(self):
+        bashrc = self._runfile("scripts/env/container_bashrc.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / "runtime"
+            (runtime / "bin").mkdir(parents=True)
+            (runtime / "bin/setup.bash").write_text("return 1\n", encoding="utf-8")
+            active = root / "active"
+            active.write_text(str(runtime) + "\n", encoding="utf-8")
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1"; status=$?; '
+                    'printf "%s:%s\\n" "$status" "${_wheelos_loaded_runtime:-unset}"',
+                    "test",
+                    str(bashrc),
+                ],
+                env={
+                    "PATH": os.environ["PATH"],
+                    "HOME": directory,
+                    "WHEELOS_ACTIVE_RUNTIME_FILE": str(active),
+                },
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(result.stdout.strip(), "1:unset")
+
     def test_use_runtime_resolves_bazel_targets_from_subdirectory(self):
         use_runtime_src = self._runfile("scripts/testing/use-runtime")
         with tempfile.TemporaryDirectory() as directory:
