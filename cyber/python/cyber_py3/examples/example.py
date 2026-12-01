@@ -4,6 +4,7 @@
 import argparse
 import runpy
 import sys
+from pathlib import Path
 
 
 def main():
@@ -22,8 +23,8 @@ def main():
     )
     args = parser.parse_args()
     sys.argv = [args.example]
-    runpy.run_module(
-        "cyber.python.cyber_py3.examples." + args.example, run_name="__main__"
+    runpy.run_path(
+        str(Path(__file__).with_name(args.example + ".py")), run_name="__main__"
     )
 
 
