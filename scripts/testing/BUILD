@@ -16,6 +16,11 @@ py_test(
         "qualify_release.py",
         "testing_tools_test.py",
     ],
+    data = [
+        "bazel",
+        "use-runtime",
+        "//:shell_env_scripts",
+    ],
     main = "testing_tools_test.py",
     deps = [":artifacts"],
 )

@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 
 #include "cyber/common/environment.h"
@@ -155,6 +156,20 @@ void GlobalData::InitHostInfo() {
 bool GlobalData::InitConfig() {
   const char* runtime_root = std::getenv("WHEELOS_RUNTIME_ROOT");
   if (runtime_root == nullptr || *runtime_root == '\0') {
+    const char* test_srcdir = std::getenv("TEST_SRCDIR");
+    if (test_srcdir != nullptr && *test_srcdir != '\0') {
+      if (std::getenv("WHEELOS_CONFIG_ROOT") != nullptr &&
+          ResourceManager::LoadConfigProto("conf/cyber.pb.conf", &config_)) {
+        return true;
+      }
+      std::string test_conf_path;
+      if (ResolveRunfilesFile(
+              std::filesystem::path("cyber") / "conf" / "cyber.pb.conf",
+              &test_conf_path) &&
+          ResourceManager::LoadConfigProto(test_conf_path, &config_)) {
+        return true;
+      }
+    }
     AERROR << "WHEELOS_RUNTIME_ROOT is required; source bin/setup.bash or use "
               "the runtime command wrapper.";
     return false;

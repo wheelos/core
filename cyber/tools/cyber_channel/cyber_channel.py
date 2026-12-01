@@ -20,8 +20,7 @@ import os
 import sys
 import time
 
-from cyber.python.cyber_py3 import cyber_time
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber, cyber_time
 
 
 def _listener_node_name(command):

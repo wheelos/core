@@ -48,16 +48,16 @@ mkdir -p "$OUTDIR/core" "$OUTDIR/pycyber"
 
 if [ "$SKIP_CORE_PACKAGE" = false ]; then
   if [ "$CORE_PACKAGE_BUILT" = false ]; then
-    bazel build --config=ci --distdir="$DISTDIR" //:wheelos_core
+    bazel build --config=ci --distdir="$DISTDIR" //:core_deb
   fi
   mapfile -t CORE_OUTPUTS < <(
     bazel cquery --config=ci --distdir="$DISTDIR" \
-      //:wheelos_core --output=files |
+      //:core_deb --output=files |
       sed -n '/\.deb$/p'
   )
 
   if [ "${#CORE_OUTPUTS[@]}" -ne 1 ]; then
-    echo "Expected exactly one deb output for //:wheelos_core, found ${#CORE_OUTPUTS[@]}" >&2
+    echo "Expected exactly one deb output for //:core_deb, found ${#CORE_OUTPUTS[@]}" >&2
     exit 1
   fi
 
@@ -66,7 +66,7 @@ if [ "$SKIP_CORE_PACKAGE" = false ]; then
     CORE_DEB="$REPO_ROOT/$CORE_DEB"
   fi
   if [ ! -f "$CORE_DEB" ]; then
-    echo "Configured //:wheelos_core output does not exist: $CORE_DEB" >&2
+    echo "Configured //:core_deb output does not exist: $CORE_DEB" >&2
     exit 1
   fi
   python3 scripts/release/check_release_version.py --deb "$CORE_DEB" >/dev/null

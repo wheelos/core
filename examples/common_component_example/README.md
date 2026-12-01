@@ -1,41 +1,27 @@
-# Common Component Example
+# Common component example
 
-This example loads a component from a shared library and feeds it messages
-from two writer processes.
+This package defines its own `runtime_module` (`:common_component_example`)
+for the component library, writers, DAG, and launch file, plus a standalone
+`runtime_product` (`:runtime`) so it can run without building the rest of
+`//examples`. Business modules normally export `runtime_module` only and let a
+product package assemble `runtime_product`; `//examples:runtime` demonstrates
+composing this module alongside the other example modules.
 
-## Build
-
-```bash
-bazel build //examples/common_component_example/...
-```
-
-## Run
-
-```bash
-export GLOG_alsologtostderr=1
-```
-
-Start the component in one terminal:
+Inside the Core container, activate `//examples/common_component_example:runtime`
+once (persisted across container terminals):
 
 ```bash
-cyber_launch start examples/common_component_example/common.launch
+use-runtime //examples/common_component_example:runtime
 ```
 
-Alternatively, start it directly from the DAG file:
+In Terminal 1, start the component with Launch or `mainboard`:
 
 ```bash
-mainboard -d examples/common_component_example/common.dag
+cyber_launch start launch/common_component_example/common.launch
+# Or: mainboard -d dag/common_component_example/common.dag
 ```
 
-Start the two writer nodes in separate terminals:
-
-```bash
-bazel run //examples/common_component_example:channel_test_writer
-```
-
-```bash
-bazel run //examples/common_component_example:channel_prediction_writer
-```
-
-The component output appears in the terminal running `mainboard` or
-`cyber_launch`.
+In two additional terminals entering the container (`bash docker/enter_container.sh`),
+the active runtime is already loaded—run `channel_test_writer` and
+`channel_prediction_writer` directly. The component logs
+`Start common component Proc` after receiving both streams. Stop with Ctrl+C.

@@ -193,8 +193,12 @@ class Harness:
             deb = artifacts[0]
             prefix = self.work / "native"
             self.command("extract", ["dpkg-deb", "-x", deb, prefix])
-            self.native = prefix / "opt/wheelos_core"
-            setup = self.native / "setup.bash"
+            self.native = prefix / "opt/wheelos/core"
+            require(
+                (prefix / "etc/profile.d/wheelos-core.sh").is_file(),
+                "native artifact does not install /etc/profile.d/wheelos-core.sh",
+            )
+            setup = self.native / "bin/setup.bash"
             require(setup.is_file(), "native artifact does not contain setup.bash")
             sourced = subprocess.run(
                 ["bash", "-c", 'source "$1" && env -0', "e2e", str(setup)],
@@ -248,7 +252,7 @@ class Harness:
             self.resources = self.work / "wheel-resources"
             shutil.copytree(configs[0], self.resources / "conf")
         else:
-            self.resources = self.native / "resources/cyber"
+            self.resources = self.native
         self.artifact_names = {"pycyber": wheel.name}
         if not self.wheel_only:
             self.artifact_names["native"] = deb.name
@@ -278,6 +282,18 @@ class Harness:
             ],
             timeout=300,
         )
+        clean_env = {
+            key: value
+            for key, value in self.env.items()
+            if key
+            not in {
+                "PYTHONPATH",
+                "LD_LIBRARY_PATH",
+                "WHEELOS_RUNTIME_ROOT",
+                "CYBER_PATH",
+                "APOLLO_ROOT_DIR",
+            }
+        }
         wheel_version = self.command(
             "wheel-version",
             [
@@ -285,6 +301,7 @@ class Harness:
                 "-c",
                 "from importlib.metadata import version; print(version('pycyber'))",
             ],
+            env=clean_env,
         ).strip()
         self.command(
             "sdist-import",
@@ -302,21 +319,32 @@ class Harness:
                 "assert version('pycyber') == sys.argv[1], version('pycyber')",
                 wheel_version,
             ],
+            env=clean_env,
         )
 
     def mode_environment(self, mode):
         target = self.work / mode / "cyber"
-        shutil.copytree(self.resources, target)
+        shutil.copytree(self.resources / "conf", target / "conf", dirs_exist_ok=True)
         config = target / "conf/cyber.pb.conf"
         text, changes = re.subn(
             r"\bdiff_proc\s*:\s*[A-Z_]+", "diff_proc: " + mode, config.read_text()
         )
         require(changes == 1, "cannot select explicit diff_proc transport")
         config.write_text(text)
-        return {**self.env, "CYBER_PATH": str(target)}
+        if self.wheel_only:
+            return {
+                **self.env,
+                "WHEELOS_RUNTIME_ROOT": str(target),
+            }
+        return {**self.env, "WHEELOS_CONFIG_ROOT": str(target)}
 
     def worker(self, role, name, env, channel, token, **extra):
         base = self.work / name
+        worker_env = {
+            key: value
+            for key, value in env.items()
+            if key not in {"PYTHONPATH", "LD_LIBRARY_PATH"}
+        }
         options = {
             "role": role,
             "token": token,
@@ -331,7 +359,7 @@ class Harness:
         command = [self.python, self.worker_script]
         for option, value in options.items():
             command.extend(["--" + option, value])
-        return self.processes.start(name, command, env), options
+        return self.processes.start(name, command, worker_env), options
 
     def pubsub(self, mode, record_native=False):
         env = self.mode_environment(mode)
@@ -433,7 +461,7 @@ class Harness:
         return {"diff_proc": mode, "messages": 40, "binary_payload": True}
 
     def rpc(self):
-        env = {**self.env, "CYBER_PATH": str(self.work / "RTPS/cyber")}
+        env = self.mode_environment("RTPS")
         channel = "/wheelos/e2e/rpc/" + self.token
         service, server = self.worker("service", "service", env, channel, self.token)
         wait_for(lambda: Path(server["ready"]).exists(), [service])
@@ -445,7 +473,7 @@ class Harness:
         return replies
 
     def wheel_record(self):
-        env = {**self.env, "CYBER_PATH": str(self.work / "RTPS/cyber")}
+        env = self.mode_environment("RTPS")
         channel = "/wheelos/e2e/wheel_record/" + self.token
         worker, options = self.worker(
             "wheel-record",
@@ -464,7 +492,7 @@ class Harness:
         library = self.fixtures / "libinstalled_e2e_component.so"
         require(library.is_file(), f"missing separately staged fixture: {library}")
         marker = self.work / "component-ticks.txt"
-        dag = self.native / "resources/cyber/dag/installed.dag"
+        dag = self.native / "dag/installed.dag"
         dag.parent.mkdir(parents=True, exist_ok=True)
         dag.write_text(
             "module_config {\n"

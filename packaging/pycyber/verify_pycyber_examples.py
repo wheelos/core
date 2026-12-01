@@ -44,11 +44,15 @@ def main():
         subprocess.run([venv_pip, "install", "--upgrade", "pip"], check=True)
         subprocess.run([venv_pip, "install", args.wheel], check=True)
 
+        os.environ.pop("WHEELOS_RUNTIME_ROOT", None)
+        os.environ.pop("WHEELOS_CONFIG_ROOT", None)
+        os.environ.pop("CYBER_PATH", None)
+        os.environ.pop("APOLLO_ROOT_DIR", None)
+
         run_snippet(
             venv_python,
             "import surface",
-            textwrap.dedent(
-                """
+            textwrap.dedent("""
                 import pycyber
                 from pycyber import cyber, cyber_time, cyber_timer, parameter, record
                 from pycyber.proto import record_pb2
@@ -62,16 +66,14 @@ def main():
                     record.RecordReader,
                     record_pb2.Header.DESCRIPTOR.full_name,
                 )
-                """
-            ),
+                """),
             30,
         )
 
         run_snippet(
             venv_python,
             "time surface",
-            textwrap.dedent(
-                """
+            textwrap.dedent("""
                 from pycyber import cyber_time
 
                 ct = cyber_time.Time(123)
@@ -84,16 +86,14 @@ def main():
                 print(cyber_time.Time.mono_time().to_sec())
                 print(td.to_nsec(), td.to_sec(), td.iszero())
                 print(rt)
-                """
-            ),
+                """),
             30,
         )
 
         run_snippet(
             venv_python,
             "timer surface",
-            textwrap.dedent(
-                """
+            textwrap.dedent("""
                 import time
 
                 from pycyber import cyber, cyber_timer
@@ -111,24 +111,31 @@ def main():
                     assert counter["value"] > 0
                     print(counter["value"])
                 cyber.shutdown()
-                """
-            ),
+                """),
             30,
         )
 
         run_snippet(
             venv_python,
             "parameter surface",
-            textwrap.dedent(
-                """
+            textwrap.dedent("""
                 from pycyber import cyber, parameter
 
                 cyber.init("pycyber_parameter_verify")
 
                 service_name = "global_parameter_service"
                 with cyber.Node(service_name) as node:
-                    with parameter.ParameterServer(node) as srv, parameter.ParameterClient(node, service_name) as clt:
-                        with parameter.Parameter("author_name", "WanderingEarth") as author_name, parameter.Parameter("author_age", 5000) as author_age, parameter.Parameter("author_score", 888.88) as author_score:
+                    with (
+                        parameter.ParameterServer(node) as srv,
+                        parameter.ParameterClient(node, service_name) as clt,
+                    ):
+                        with (
+                            parameter.Parameter(
+                                "author_name", "WanderingEarth"
+                            ) as author_name,
+                            parameter.Parameter("author_age", 5000) as author_age,
+                            parameter.Parameter("author_score", 888.88) as author_score,
+                        ):
                             clt.set_parameter(author_name)
                             clt.set_parameter(author_age)
                             clt.set_parameter(author_score)
@@ -140,16 +147,14 @@ def main():
                             print(len(clt_params), len(srv_params))
 
                 cyber.shutdown()
-                """
-            ),
+                """),
             30,
         )
 
         run_snippet(
             venv_python,
             "record surface",
-            textwrap.dedent(
-                """
+            textwrap.dedent("""
                 import os
 
                 from google.protobuf.descriptor_pb2 import FileDescriptorProto
@@ -194,8 +199,7 @@ def main():
                 assert parsed.major_version == 1
                 assert parsed.is_complete
                 print(topic, dtype, ts)
-                """
-            ).format(record_path=os.path.join(temp_dir, "verify.record")),
+                """).format(record_path=os.path.join(temp_dir, "verify.record")),
             30,
         )
 

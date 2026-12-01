@@ -51,6 +51,7 @@ class CacheBuffer {
     metric_ = rhs.metric_;
     stamps_ = rhs.stamps_;
     next_unread_ = rhs.next_unread_;
+    skip_initial_to_latest_ = rhs.skip_initial_to_latest_;
     tracks_shutdown_discard_ = false;
   }
 
@@ -79,6 +80,10 @@ class CacheBuffer {
       tracks_shutdown_discard_ = true;
       stamps_.resize(capacity_);
     }
+  }
+
+  void RecordFetch(uint64_t index) {
+    RecordFetch(index, 0, metrics::DropReason::OverflowSkipToLatest);
   }
 
   void RecordFetch(uint64_t index, uint64_t skipped,
@@ -118,6 +123,9 @@ class CacheBuffer {
     fusion_callback_ = callback;
   }
 
+  void set_skip_initial_to_latest(bool skip) { skip_initial_to_latest_ = skip; }
+  bool skip_initial_to_latest() const { return skip_initial_to_latest_; }
+
   void Fill(const T& value) {
     if (fusion_callback_) {
       fusion_callback_(value);
@@ -125,7 +133,7 @@ class CacheBuffer {
       if (metric_) {
         auto now = metrics::Clock::now();
         const auto next = tail_ + 1;
-        if (next_unread_ == 0 && tail_ > 0) {
+        if (skip_initial_to_latest_ && next_unread_ == 0 && tail_ > 0) {
           metric_->RecordDrop(metrics::DropReason::InitialSkipToLatest);
         } else if (Full() && next_unread_ != 0 && head_ + 1 >= next_unread_) {
           metric_->RecordDrop(metrics::DropReason::OverflowOverwrite);
@@ -163,6 +171,7 @@ class CacheBuffer {
   std::shared_ptr<metrics::Endpoint> metric_;
   std::vector<metrics::TimePoint> stamps_;
   uint64_t next_unread_ = 0;
+  bool skip_initial_to_latest_ = true;
   bool tracks_shutdown_discard_ = true;
   mutable std::mutex mutex_;
   FusionCallback fusion_callback_;

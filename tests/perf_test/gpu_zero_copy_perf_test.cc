@@ -586,6 +586,8 @@ TEST(GpuZeroCopyPerfTest, FrameworkWriterReaderEndToEndPressure) {
   EXPECT_TRUE(writer->is_ready());
 
   std::atomic<uint32_t> received_count{0};
+  std::atomic<uint32_t> last_received_id{0};
+  std::atomic<uint64_t> received_sum{0};
   std::atomic<bool> data_corrupted{false};
 
   GpuReaderOptions r_opts;
@@ -607,6 +609,8 @@ TEST(GpuZeroCopyPerfTest, FrameworkWriterReaderEndToEndPressure) {
         } else if (observed_val != expected_val) {
           data_corrupted.store(true);
         }
+        last_received_id.store(fid, std::memory_order_release);
+        received_sum.fetch_add(fid, std::memory_order_relaxed);
         received_count.fetch_add(1, std::memory_order_release);
       });
   ASSERT_NE(reader, nullptr);
@@ -643,7 +647,12 @@ TEST(GpuZeroCopyPerfTest, FrameworkWriterReaderEndToEndPressure) {
   const double elapsed =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
-  EXPECT_EQ(received_count.load(), kTotalFrames);
+  const uint64_t expected_sum =
+      static_cast<uint64_t>(kTotalFrames) * (kTotalFrames + 1) / 2;
+  EXPECT_EQ(received_count.load(), kTotalFrames)
+      << "missing frame sum_diff="
+      << (expected_sum - received_sum.load())
+      << ", last_received_id=" << last_received_id.load();
   EXPECT_FALSE(data_corrupted.load());
 
   std::cout << "\nFramework GpuWriter->GpuReader Stress: " << kTotalFrames

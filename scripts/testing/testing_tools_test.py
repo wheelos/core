@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import json
+import os
 import subprocess
 import tempfile
 import threading
@@ -211,7 +212,8 @@ class ContainerTest(unittest.TestCase):
                     container_test.bazel_results(events)
 
     def test_e2e_does_not_mount_checkout_or_build_cache(self):
-        args = container_test.parse_args(["e2e"])
+        with mock.patch.dict(os.environ, {"HOME": "/tmp"}):
+            args = container_test.parse_args(["e2e"])
         command = container_test.docker_command(args, "e2e", "case", "runtime")
         text = " ".join(command)
         self.assertIn("--ipc=private", command)
@@ -225,7 +227,13 @@ class ContainerTest(unittest.TestCase):
 
     def test_invoking_numeric_identity_and_explicit_cache_are_used(self):
         args = container_test.parse_args(
-            ["integration", "--repository-cache", "/tmp/existing-repository"]
+            [
+                "integration",
+                "--cache-dir",
+                "/tmp/cache",
+                "--repository-cache",
+                "/tmp/existing-repository",
+            ]
         )
         with mock.patch("os.getuid", return_value=1234), mock.patch(
             "os.getgid", return_value=5678
@@ -427,6 +435,134 @@ class QualificationTest(unittest.TestCase):
         qualify_release.verify_distributions(
             self.candidate / "pycyber", evidence, "commit"
         )
+
+
+class ContainerEnvScriptsTest(unittest.TestCase):
+    def _runfile(self, relative):
+        runfiles = os.environ.get("RUNFILES_DIR")
+        workspace = os.environ.get("TEST_WORKSPACE")
+        if runfiles and workspace:
+            return Path(runfiles, workspace, relative)
+        return Path(__file__).resolve().parents[2] / relative
+
+    def test_shell_scripts_have_valid_bash_syntax(self):
+        for script in (
+            "scripts/testing/bazel",
+            "scripts/testing/use-runtime",
+            "scripts/env/container_bashrc.sh",
+            "scripts/env/wheelos-core.sh",
+        ):
+            subprocess.run(["bash", "-n", str(self._runfile(script))], check=True)
+
+    def test_use_runtime_persists_active_runtime_and_container_bashrc_syncs(self):
+        use_runtime = self._runfile("scripts/testing/use-runtime")
+        bashrc = self._runfile("scripts/env/container_bashrc.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rt1 = root / "rt1"
+            rt2 = root / "rt2"
+            for runtime in (rt1, rt2):
+                (runtime / "bin" / "commands").mkdir(parents=True)
+                (runtime / "bin" / "setup.bash").write_text(
+                    f'export WHEELOS_RUNTIME_ROOT="{runtime}"\n'
+                    f'export CYBER_PATH="{runtime}"\n'
+                    f'export APOLLO_ROOT_DIR="{runtime}"\n'
+                    f'export PATH="{runtime}/bin/commands:$PATH"\n',
+                    encoding="utf-8",
+                )
+            active_file = root / "state" / "active_runtime"
+            env = {
+                "PATH": os.environ["PATH"],
+                "HOME": str(root / "home"),
+                "WHEELOS_ACTIVE_RUNTIME_FILE": str(active_file),
+            }
+            (root / "home").mkdir()
+
+            subprocess.run([str(use_runtime), str(rt1)], env=env, check=True)
+            shown = subprocess.check_output(
+                [str(use_runtime), "--show"], env=env, text=True
+            ).strip()
+            self.assertEqual(shown, str(rt1.resolve()))
+
+            out = subprocess.check_output(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1" && echo "1:$WHEELOS_RUNTIME_ROOT" && '
+                    '"$2" "$3" >/dev/null && _wheelos_sync_active_runtime && '
+                    'echo "2:$WHEELOS_RUNTIME_ROOT:$PATH" && '
+                    '"$2" --clear >/dev/null && _wheelos_sync_active_runtime && '
+                    'echo "3:${WHEELOS_RUNTIME_ROOT:-unset}:$PATH"',
+                    "test",
+                    str(bashrc),
+                    str(use_runtime),
+                    str(rt2),
+                ],
+                env=env,
+                text=True,
+            ).splitlines()
+            self.assertEqual(out[0], f"1:{rt1.resolve()}")
+            self.assertTrue(out[1].startswith(f"2:{rt2.resolve()}:"))
+            self.assertIn(f"{rt2.resolve()}/bin/commands", out[1])
+            self.assertNotIn(f"{rt1.resolve()}/bin/commands", out[1])
+            self.assertTrue(out[2].startswith("3:unset:"))
+            self.assertNotIn(f"{rt2.resolve()}/bin/commands", out[2])
+
+            invalid = subprocess.run(
+                [str(use_runtime), str(root / "missing")],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(invalid.returncode, 0)
+
+    def test_use_runtime_resolves_bazel_targets_from_subdirectory(self):
+        use_runtime_src = self._runfile("scripts/testing/use-runtime")
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            testing_dir = repo / "scripts" / "testing"
+            subdir = repo / "examples" / "nested"
+            runtime = repo / "bazel-bin" / "examples" / "runtime"
+            testing_dir.mkdir(parents=True)
+            subdir.mkdir(parents=True)
+            (runtime / "bin").mkdir(parents=True)
+            (runtime / "bin" / "setup.bash").write_text(
+                "export WHEELOS_RUNTIME_ROOT=\"$(cd -- \\\"$(dirname -- "
+                "'${BASH_SOURCE[0]}')/..\" && pwd -P)\"\n",
+                encoding="utf-8",
+            )
+            use_runtime = testing_dir / "use-runtime"
+            use_runtime.write_text(
+                use_runtime_src.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+            use_runtime.chmod(0o755)
+            fake_bazel = testing_dir / "bazel"
+            fake_bazel.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "if [[ \"$1\" == \"cquery\" ]]; then\n"
+                "  echo \"bazel-bin/examples/runtime\"\n"
+                "fi\n",
+                encoding="utf-8",
+            )
+            fake_bazel.chmod(0o755)
+            active_file = repo / "state" / "active_runtime"
+            env = {
+                "PATH": os.environ["PATH"],
+                "HOME": directory,
+                "WHEELOS_ACTIVE_RUNTIME_FILE": str(active_file),
+            }
+            subprocess.run(
+                [str(use_runtime), "//examples:runtime"],
+                cwd=subdir,
+                env=env,
+                check=True,
+            )
+            self.assertEqual(
+                active_file.read_text(encoding="utf-8").strip(),
+                str(runtime.resolve()),
+            )
 
 
 if __name__ == "__main__":

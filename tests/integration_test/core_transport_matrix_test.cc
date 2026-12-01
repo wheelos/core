@@ -164,8 +164,6 @@ TEST(CoreTransportMatrixTest, PodIceoryxLoanRoundTripIsBounded) {
 }  // namespace apollo
 
 int main(int argc, char** argv) {
-  const auto cyber_path = (std::filesystem::current_path() / "cyber").string();
-  setenv("CYBER_PATH", cyber_path.c_str(), 1);
   if (const char* test_tmpdir = std::getenv("TEST_TMPDIR")) {
     const auto lock_path =
         (std::filesystem::path(test_tmpdir) / "iceoryx_roudi.lock").string();

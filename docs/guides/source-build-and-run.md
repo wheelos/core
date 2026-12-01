@@ -1,73 +1,49 @@
 # Source build and run
 
-Use this path when you are developing from a checkout, testing local changes, or running examples directly from the repository tree.
-
-## Before you begin
-
-This guide is for running from a repository checkout. If you are integrating `wheelos_core` into another Bazel project, see [Secondary development and integration](secondary-development.md) instead.
-
-The repository uses Bzlmod and external registry resolution. Ensure network access to the configured Bazel registries (`https://bcr.wheelos.cn/` and the default Bazel BCR) before running the build commands below. If the environment is offline or air-gapped, use the vendor/offline build flow described in the repository README instead of a standard local build.
-
-Install the Bazel build toolchain and repository dependencies first:
+Enter Core's Ubuntu build container from the Core checkout:
 
 ```bash
-sudo bash scripts/deploy/build.sh
+bash docker/enter_container.sh
 ```
 
-## 1. Build the project
+The persistent container uses the invoking UID/GID, private IPC and reusable
+caches; entering it again opens another shell in the same IPC namespace.
+Activate the CPU example product once inside the container:
 
 ```bash
-bash scripts/build.sh
+use-runtime //examples:runtime
 ```
 
-For narrow validation during development:
+Every interactive shell in the container remembers the active runtime
+automatically (`use-runtime --clear` disables it, and Bazel invocations stay
+isolated from runtime environment variables).
+
+In the first terminal run:
 
 ```bash
-bazel build //cyber
-bazel test //cyber/message/...
+cyber_launch start launch/common_component_example/common.launch
+# Or directly: mainboard -d dag/common_component_example/common.dag
 ```
 
-## 2. Use the source-tree runtime
+In two other terminals entering the container (`bash docker/enter_container.sh`),
+the environment is already active—run `channel_test_writer` and
+`channel_prediction_writer` directly. The component logs
+`Start common component Proc` when it receives both streams. Stop each process
+with Ctrl+C.
 
-```bash
-source scripts/env/runtime.bash
-```
+The runtime is relocatable: `//examples:runtime_package` produces a tarball,
+and `bazel run --config=ci //examples:runtime_install -- --destdir=/path/to/runtime`
+installs the identical layout (load it with `source /path/to/runtime/bin/setup.bash`
+or activate it inside the container via `use-runtime --path /path/to/runtime`).
+Both provide `bin/setup.bash`, `bin/run`, `bin/commands/`,
+`bin/modules/<module>/`, and the same DAG/launch paths. Installation does not
+start processes. Single-component examples under `examples/common_component_example`
+and `examples/timer_component_example` also define their own `:runtime` product
+targets for isolated builds.
 
-This prepares `PATH`, `CYBER_PATH`, and repository-local runtime settings so the built tools and examples can run directly from the checkout.
+Python examples share one packaged launcher. With the runtime active, run
+`example listener` and `example talker` in separate terminals (or directly via
+`"$WHEELOS_RUNTIME_ROOT/bin/modules/python_examples/example"`).
 
-## 3. Run the example
-
-Build the example:
-
-```bash
-bazel build //examples/common_component_example/...
-```
-
-Start the component:
-
-```bash
-cyber_launch start examples/common_component_example/common.launch
-```
-
-Or launch directly with `mainboard`:
-
-```bash
-mainboard -d examples/common_component_example/common.dag
-```
-
-Then run the writers in separate terminals:
-
-```bash
-bazel run //examples/common_component_example:channel_test_writer
-bazel run //examples/common_component_example:channel_prediction_writer
-```
-
-## Verify
-
-The component receives messages and logs output in the terminal running `cyber_launch` or `mainboard`.
-
-## Next
-
-- [Package installation and run](package-installation.md)
-- [Installation and setup](../getting-started/installation.md)
-- [Quick start](../getting-started/quickstart.md)
+See [common](../../examples/common_component_example/README.md) and
+[timer](../../examples/timer_component_example/README.md) for standalone runs.

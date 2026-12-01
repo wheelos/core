@@ -234,7 +234,8 @@ class GpuControlDispatcher {
             }
           }
         },
-        std::max(1U, config.pending_queue_size));
+        std::max(1U, config.pending_queue_size),
+        /*skip_initial_to_latest=*/false);
     return reader->Init() ? reader : nullptr;
   }
 

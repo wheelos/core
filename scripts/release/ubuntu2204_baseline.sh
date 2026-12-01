@@ -25,7 +25,7 @@ cd "$REPO_ROOT"
 python3 scripts/release/check_release_version.py --release
 bash scripts/release/check_bzlmod_lockfile.sh --check
 
-bazel build --config=ci --distdir="$DISTDIR" //cyber //:wheelos_core
+bazel build --config=ci --distdir="$DISTDIR" //cyber //:core_deb
 
 TEST_ENV_ARGS=()
 if [[ -v CYBER_RECORD_PLAY_FIXTURE ]]; then

@@ -87,13 +87,11 @@ C++ templates; it does not export the entire runtime dependency graph.
 
 # Installation
 
-## Build the toolchain and dependencies
+## Enter the build environment
 
-```bash
-sudo bash scripts/deploy/build.sh
-```
-
-This installs the Bazel build dependencies used by the repository.
+From the Core checkout, run `bash docker/enter_container.sh`. The Core Ubuntu
+container supplies the build tools and uses the invoking user's UID/GID.
+See [source build and run](docs/guides/source-build-and-run.md).
 
 ## Build the project
 
@@ -107,7 +105,9 @@ Protobuf's Abseil compatibility level 1.
 bash scripts/build.sh
 ```
 
-The repository default build entry point is `scripts/build.sh`, which runs Bazel with the CI configuration and `//cyber/...` by default. For narrower checks, the repository also documents:
+Run the build inside the container. The repository default build entry point is
+`scripts/build.sh`, which runs Bazel with the CI configuration and `//cyber/...`
+by default. For narrower checks, the repository also documents:
 
 ```bash
 bazel build //cyber
@@ -129,7 +129,7 @@ bash scripts/release/build_vendor_bundle.sh --outdir artifacts/vendor
 ```
 
 The script refreshes the Bazel 8.8.1-compatible `MODULE.bazel.lock`, runs
-`bazel vendor --lockfile_mode=update`, validates `//:wheelos_core`, and writes
+`bazel vendor --lockfile_mode=update`, validates `//:core_deb`, and writes
 an archive such as
 `artifacts/vendor/wheelos_core_vendor_<timestamp>.tar.gz`. The archive
 contains the source snapshot, `vendor/bazel` repositories and registry files,
@@ -154,7 +154,7 @@ bazel \
   --vendor_dir=vendor/bazel \
   --repository_cache=/tmp/empty-repository-cache \
   --repository_disable_download \
-  //:wheelos_core
+  //:core_deb
 ```
 
 For strict validation, run the extracted tree in an Ubuntu 22.04 container
@@ -166,45 +166,20 @@ registries.
 ## Install the runtime bundle
 
 ```bash
-bazel build //:wheelos_core
-sudo apt install ./bazel-bin/wheelos_core_1.0.0_all.deb
-source /opt/wheelos_core/setup.bash
+bazel build --config=ci //:core_deb
+DEB="$(bazel cquery --config=ci //:core_deb --output=files | grep '\.deb$')"
+sudo apt install "$DEB"
+source /opt/wheelos/core/bin/setup.bash
 cyber_launch --help
 ```
 
-The Debian package is the supported native runtime bundle. It installs commands such as `mainboard`, `cyber_launch`, `cyber_monitor`, and `cyber_recorder` under `/opt/wheelos_core`.
+The Debian package provides the tools-only runtime under `/opt/wheelos/core`.
 
 # Examples
 
-The repository contains minimal example components under `examples/`. The clearest end-to-end example is `examples/common_component_example`.
-
-```bash
-cd /path/to/core
-bazel build //examples/common_component_example/...
-```
-
-Start the component in one terminal:
-
-```bash
-cyber_launch start examples/common_component_example/common.launch
-```
-
-Or start it directly from the DAG file:
-
-```bash
-mainboard -d examples/common_component_example/common.dag
-```
-
-Then start the two writer nodes in separate terminals:
-
-```bash
-bazel run //examples/common_component_example:channel_test_writer
-bazel run //examples/common_component_example:channel_prediction_writer
-```
-
-This example demonstrates loading a component from a shared library and feeding it messages from multiple writer processes.
-
-There are additional related examples under `examples/timer_component_example`, but the common component example is the smallest repository-provided example with explicit build and run commands.
+The CPU example product uses the same runtime layout for source, archive and
+installation. See [source build and run](docs/guides/source-build-and-run.md)
+for the Core Ubuntu container and common/timer examples.
 
 # Documentation
 

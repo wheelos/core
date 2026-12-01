@@ -3,7 +3,7 @@ load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load(":install.bzl", "pkg_install")
 load(":product.bzl", "runtime_product")
-load(":runtime.bzl", "runtime_layout", "runtime_package", "runtime_run")
+load(":runtime.bzl", "runtime_layout", "runtime_package_files", "runtime_run")
 load(":runtime_test.bzl", "runtime_analysis_tests")
 
 package(default_visibility = ["//visibility:public"])
@@ -41,6 +41,7 @@ py_library(
         "//cyber/python/cyber_py3:cyber_timer",
         "//cyber/python/cyber_py3:parameter",
         "//cyber/python/cyber_py3:record",
+        "//cyber/python/pycyber",
     ],
 )
 
@@ -57,7 +58,7 @@ runtime_product(
     name = "product_fixture",
     testonly = True,
     default_dag = "dag/example/example.dag",
-    modules = [":example_module"],
+    modules = [":example"],
     package_file_name = "fixture-product.tar.gz",
     tags = ["manual"],
     visibility = ["//visibility:private"],
@@ -100,7 +101,7 @@ runtime_layout(
     testonly = True,
     cyber_conf = "tests/example.conf",
     default_dag = "dag/example/example.dag",
-    modules = [":example_module"],
+    modules = [":example"],
     python_runtime = [],
     tools = {":fake_mainboard": "bin/mainboard"},
 )
@@ -111,7 +112,7 @@ runtime_run(
     runtime = ":fixture_layout",
 )
 
-runtime_package(
+runtime_package_files(
     name = "fixture_package_files",
     testonly = True,
     runtime = ":fixture_layout",

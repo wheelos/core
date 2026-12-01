@@ -17,6 +17,9 @@
 #include "cyber/common/environment.h"
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
 
 #include "gtest/gtest.h"
 
@@ -45,6 +48,54 @@ TEST(EnvironmentTest, work_root) {
   setenv("CYBER_PATH", before.c_str(), 1);
   after = WorkRoot();
   EXPECT_EQ(after, before);
+}
+
+TEST(EnvironmentTest, resolve_runfiles_skips_missing_workspaces) {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "environment_test_runfiles";
+  std::error_code ec;
+  fs::remove_all(root, ec);
+  fs::create_directories(root / "_main");
+  fs::create_directories(root / "wheelos_core+" / "cyber" / "conf");
+  {
+    std::ofstream conf(root / "wheelos_core+" / "cyber" / "conf" /
+                       "cyber.pb.conf");
+    conf << "# runfiles test\n";
+  }
+
+  const char* old_runfiles = std::getenv("RUNFILES_DIR");
+  const char* old_srcdir = std::getenv("TEST_SRCDIR");
+  const char* old_workspace = std::getenv("TEST_WORKSPACE");
+  const std::string saved_runfiles = old_runfiles ? old_runfiles : "";
+  const std::string saved_srcdir = old_srcdir ? old_srcdir : "";
+  const std::string saved_workspace = old_workspace ? old_workspace : "";
+
+  setenv("RUNFILES_DIR", root.c_str(), 1);
+  unsetenv("TEST_SRCDIR");
+  setenv("TEST_WORKSPACE", "_main", 1);
+
+  std::string resolved;
+  EXPECT_TRUE(ResolveRunfilesFile(fs::path("cyber") / "conf" / "cyber.pb.conf",
+                                  &resolved));
+  EXPECT_EQ(fs::path(resolved), fs::canonical(root / "wheelos_core+" / "cyber" /
+                                              "conf" / "cyber.pb.conf"));
+
+  if (old_runfiles) {
+    setenv("RUNFILES_DIR", saved_runfiles.c_str(), 1);
+  } else {
+    unsetenv("RUNFILES_DIR");
+  }
+  if (old_srcdir) {
+    setenv("TEST_SRCDIR", saved_srcdir.c_str(), 1);
+  } else {
+    unsetenv("TEST_SRCDIR");
+  }
+  if (old_workspace) {
+    setenv("TEST_WORKSPACE", saved_workspace.c_str(), 1);
+  } else {
+    unsetenv("TEST_WORKSPACE");
+  }
+  fs::remove_all(root, ec);
 }
 
 }  // namespace common

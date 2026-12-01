@@ -4,7 +4,7 @@ runtime_product(
     name = "combined_runtime",
     default_dag = "dag/fast_lio2/fast_lio2.dag",
     modules = [
-        "@sensor_infra//:module",
-        "@whl_fast_lio2//modules/fast_lio2:module",
+        "@sensor_infra//:vanjeelidar",
+        "@whl_fast_lio2//modules/fast_lio2",
     ],
 )

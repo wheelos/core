@@ -21,7 +21,6 @@
 #include <mutex>
 #include <sys/wait.h>
 #include <typeinfo>
-#include <filesystem>
 #include <cstdlib>
 #include <thread>
 #include <unistd.h>
@@ -495,8 +494,6 @@ TEST(TransportTest, iceoryx_pod_slow_consumer_does_not_block_publisher) {
 }  // namespace apollo
 
 int main(int argc, char** argv) {
-  const auto cyber_path = (std::filesystem::current_path() / "cyber").string();
-  setenv("CYBER_PATH", cyber_path.c_str(), 1);
   testing::InitGoogleTest(&argc, argv);
   apollo::cyber::Init(argv[0]);
   apollo::cyber::transport::Transport::Instance();

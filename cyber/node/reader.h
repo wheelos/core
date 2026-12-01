@@ -88,7 +88,8 @@ class Reader : public ReaderBase {
    */
   explicit Reader(const proto::RoleAttributes& role_attr,
                   const CallbackFunc<MessageT>& reader_func = nullptr,
-                  uint32_t pending_queue_size = DEFAULT_PENDING_QUEUE_SIZE);
+                  uint32_t pending_queue_size = DEFAULT_PENDING_QUEUE_SIZE,
+                  bool skip_initial_to_latest = true);
   virtual ~Reader();
 
   /**
@@ -213,6 +214,7 @@ class Reader : public ReaderBase {
   int64_t latest_recv_time_ns_ = -1;
   int64_t second_to_lastest_recv_time_ns_ = -1;
   uint32_t pending_queue_size_;
+  bool skip_initial_to_latest_ = true;
 
  private:
   void JoinTheTopology();
@@ -233,9 +235,11 @@ class Reader : public ReaderBase {
 template <typename MessageT>
 Reader<MessageT>::Reader(const proto::RoleAttributes& role_attr,
                          const CallbackFunc<MessageT>& reader_func,
-                         uint32_t pending_queue_size)
+                         uint32_t pending_queue_size,
+                         bool skip_initial_to_latest)
     : ReaderBase(role_attr),
       pending_queue_size_(pending_queue_size),
+      skip_initial_to_latest_(skip_initial_to_latest),
       reader_func_(reader_func) {
   blocker_.reset(new blocker::Blocker<MessageT>(blocker::BlockerAttr(
       role_attr.qos_profile().depth(), role_attr.channel_name())));
@@ -280,7 +284,7 @@ bool Reader<MessageT>::Init() {
       role_attr_.channel_name(), croutine_name_);
   auto dv = std::make_shared<data::DataVisitor<MessageT>>(
       role_attr_.channel_id(), pending_queue_size_, croutine_name_,
-      callback_metric_);
+      callback_metric_, skip_initial_to_latest_);
   // Using factory to wrap templates.
   croutine::RoutineFactory factory =
       croutine::CreateRoutineFactory<MessageT>(std::move(func), dv);

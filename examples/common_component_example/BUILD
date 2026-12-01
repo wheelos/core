@@ -1,6 +1,25 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//runtime:product.bzl", "runtime_product")
+load("//runtime:runtime.bzl", "runtime_module")
 
 package(default_visibility = ["//visibility:public"])
+
+runtime_module(
+    name = "common_component_example",
+    components = [":libcommon_component_example.so"],
+    dags = [":common.dag"],
+    executables = [
+        ":channel_prediction_writer",
+        ":channel_test_writer",
+    ],
+    launches = [":common.launch"],
+)
+
+runtime_product(
+    name = "runtime",
+    default_launch = "launch/common_component_example/common.launch",
+    modules = [":common_component_example"],
+)
 
 cc_binary(
     name = "libcommon_component_example.so",
@@ -35,13 +54,5 @@ cc_binary(
     deps = [
         "//cyber",
         "//examples/proto:examples_cc_proto",
-    ],
-)
-
-filegroup(
-    name = "conf",
-    srcs = [
-        ":common.dag",
-        ":common.launch",
     ],
 )

@@ -40,7 +40,9 @@ class IceoryxRouDiLifecycleTest(unittest.TestCase):
         suite = _runfile("tests/perf_test/cyber_rt_benchmark_suite")
         env = {
             **os.environ,
-            "CYBER_PATH": str(_runfile("cyber")),
+            "WHEELOS_RUNTIME_ROOT": str(
+                (_runfile("cyber") / "conf" / "cyber.pb.conf").resolve().parents[1]
+            ),
             "GLOG_log_dir": str(output_dir),
         }
         completed = subprocess.run(

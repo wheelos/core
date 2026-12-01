@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,16 +17,16 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[5]
 
 
-def example_env(root: Path) -> dict[str, str]:
+def example_env(root: Path, log_dir: Path) -> dict[str, str]:
     env = os.environ.copy()
-    log_dir = root / "data" / "log"
-    log_dir.mkdir(parents=True, exist_ok=True)
     path_entries = [str(root), *sys.path]
     existing_pythonpath = env.get("PYTHONPATH")
     if existing_pythonpath:
         path_entries.append(existing_pythonpath)
     env["PYTHONPATH"] = os.pathsep.join(path_entries)
-    env["CYBER_PATH"] = str(root / "cyber")
+    env.pop("WHEELOS_RUNTIME_ROOT", None)
+    env.pop("CYBER_PATH", None)
+    env.pop("APOLLO_ROOT_DIR", None)
     env["CYBER_DOMAIN_ID"] = "80"
     env["CYBER_IP"] = "127.0.0.1"
     env["GLOG_log_dir"] = str(log_dir)
@@ -37,12 +38,12 @@ def example_env(root: Path) -> dict[str, str]:
     return env
 
 
-def run_ok(root: Path, relative_script: str, timeout_s: int = 30) -> None:
+def run_ok(root: Path, relative_script: str, log_dir: Path, timeout_s: int = 30) -> None:
     script = root / relative_script
     result = subprocess.run(
         [sys.executable, str(script)],
         cwd=root,
-        env=example_env(root),
+        env=example_env(root, log_dir),
         text=True,
         capture_output=True,
         timeout=timeout_s,
@@ -56,13 +57,15 @@ def run_ok(root: Path, relative_script: str, timeout_s: int = 30) -> None:
         )
 
 
-def run_until_timeout(root: Path, relative_script: str, timeout_s: int = 5) -> None:
+def run_until_timeout(
+    root: Path, relative_script: str, log_dir: Path, timeout_s: int = 5
+) -> None:
     script = root / relative_script
     try:
         result = subprocess.run(
             [sys.executable, str(script)],
             cwd=root,
-            env=example_env(root),
+            env=example_env(root, log_dir),
             text=True,
             capture_output=True,
             timeout=timeout_s,
@@ -79,22 +82,26 @@ def run_until_timeout(root: Path, relative_script: str, timeout_s: int = 5) -> N
 
 def main() -> None:
     root = repo_root()
+    with tempfile.TemporaryDirectory(
+        prefix="pycyber-examples-log-",
+        dir=os.environ.get("TEST_TMPDIR"),
+    ) as log_dir_name:
+        log_dir = Path(log_dir_name)
+        for script in [
+            "cyber/python/cyber_py3/examples/time.py",
+            "cyber/python/cyber_py3/examples/record.py",
+            "cyber/python/cyber_py3/examples/timer.py",
+            "cyber/python/cyber_py3/examples/parameter.py",
+        ]:
+            run_ok(root, script, log_dir)
 
-    for script in [
-        "cyber/python/cyber_py3/examples/time.py",
-        "cyber/python/cyber_py3/examples/record.py",
-        "cyber/python/cyber_py3/examples/timer.py",
-        "cyber/python/cyber_py3/examples/parameter.py",
-    ]:
-        run_ok(root, script)
-
-    for script in [
-        "cyber/python/cyber_py3/examples/talker.py",
-        "cyber/python/cyber_py3/examples/listener.py",
-        "cyber/python/cyber_py3/examples/service.py",
-        "cyber/python/cyber_py3/examples/client.py",
-    ]:
-        run_until_timeout(root, script)
+        for script in [
+            "cyber/python/cyber_py3/examples/talker.py",
+            "cyber/python/cyber_py3/examples/listener.py",
+            "cyber/python/cyber_py3/examples/service.py",
+            "cyber/python/cyber_py3/examples/client.py",
+        ]:
+            run_until_timeout(root, script, log_dir)
 
 
 if __name__ == "__main__":

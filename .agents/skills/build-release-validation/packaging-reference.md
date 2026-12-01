@@ -13,7 +13,7 @@ bash scripts/release/ubuntu2204_baseline.sh
 
 This baseline covers:
 
-- `bazel build //cyber //:wheelos_core`
+- `bazel build //cyber //:core_deb`
 - `//cyber/message/...`
 - `//cyber/python/cyber_py3/test:all`
 - `//cyber/python/cyber_py3/examples:examples_smoke_test`

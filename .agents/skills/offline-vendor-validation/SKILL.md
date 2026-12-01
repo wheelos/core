@@ -68,7 +68,7 @@ bazel \
   --vendor_dir=vendor/bazel \
   --repository_cache=/tmp/empty-repository-cache \
   --repository_disable_download \
-  //:wheelos_core
+  //:core_deb
 ```
 
 Run in Ubuntu 22.04 with Docker `--network none`. Mount only the archive as
@@ -94,13 +94,13 @@ docker run --rm --network none \
       --vendor_dir=vendor/bazel \
       --repository_cache=/tmp/empty-repository-cache \
       --repository_disable_download \
-      //:wheelos_core
+      //:core_deb
   '
 ```
 
 Pass only when the lockfile is compatible, `_registries` contains files,
 `bazel-external` is absent before Bazel starts, Bazel recreates it, no network
-access occurs, and `//:wheelos_core` exits successfully with its `.deb`.
+access occurs, and `//:core_deb` exits successfully with its `.deb`.
 
 Deleting the lockfile or using `--lockfile_mode=off` invalidates the test:
 without checksums Bazel intentionally falls back to remote registry files.

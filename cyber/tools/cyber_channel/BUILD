@@ -12,7 +12,7 @@ py_binary(
     visibility = ["//visibility:public"],
     deps = [
         "//cyber/proto:role_attributes_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:cyber_time",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:cyber_time",
     ],
 )

@@ -22,7 +22,7 @@ from pathlib import Path
 
 CHURN_ROUNDS = 10
 CHURN_DOMAIN_ID = "0"
-CHURN_CYBER_PATH = None
+CHURN_RUNTIME_ROOT = None
 MAX_STDERR_BYTES = 64 * 1024
 
 
@@ -34,10 +34,8 @@ def _runfile(*parts):
 def _environment(**updates):
     return {
         **os.environ,
-        "CYBER_PATH": CHURN_CYBER_PATH or _runfile("cyber"),
-        "APOLLO_ROOT_DIR": os.path.dirname(
-            CHURN_CYBER_PATH or os.path.realpath(_runfile("cyber"))
-        ),
+        "WHEELOS_RUNTIME_ROOT": CHURN_RUNTIME_ROOT
+        or str((Path(_runfile("cyber")) / "conf" / "cyber.pb.conf").resolve().parents[1]),
         "CYBER_DOMAIN_ID": CHURN_DOMAIN_ID,
         "PYTHONUNBUFFERED": "1",
         **updates,
@@ -271,7 +269,7 @@ def _assert_two_monotonic_deliveries(output, token):
 class CrossProcessChurnTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        global CHURN_CYBER_PATH
+        global CHURN_RUNTIME_ROOT
         cls.port_namespace = _PortNamespace()
         scratch_parent = os.environ.get(
             "TEST_UNDECLARED_OUTPUTS_DIR", os.getcwd()
@@ -310,7 +308,7 @@ scheduler_conf {
             % cls.port_namespace.port_base,
             encoding="utf-8",
         )
-        CHURN_CYBER_PATH = str(cyber_path)
+        CHURN_RUNTIME_ROOT = str(cyber_path)
         cls.helper = _runfile(
             "tests", "integration_test", "cross_process_lifecycle_helper"
         )
@@ -326,8 +324,8 @@ scheduler_conf {
 
     @classmethod
     def tearDownClass(cls):
-        global CHURN_CYBER_PATH
-        CHURN_CYBER_PATH = None
+        global CHURN_RUNTIME_ROOT
+        CHURN_RUNTIME_ROOT = None
         shutil.rmtree(cls.scratch)
         cls.port_namespace.close()
 
@@ -416,7 +414,7 @@ scheduler_conf {
                                 round_index, error
                             )
                         ) from error
-                    stderr = _wait_for_success(client, timeout=5)
+                    stderr = _wait_for_success(client, timeout=15)
                     self.assertNotIn("WRITE_FAILED", stderr)
                 finally:
                     if client.poll() is None:

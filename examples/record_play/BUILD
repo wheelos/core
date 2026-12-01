@@ -1,9 +1,21 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//runtime:runtime.bzl", "runtime_module")
 
 package(default_visibility = ["//visibility:public"])
 
-cc_library(
+runtime_module(
     name = "record_play",
+    executables = [
+        ":pod_image_publisher",
+        ":pod_image_subscriber",
+        ":record_play_channels_dump",
+        ":record_play_example",
+        ":record_play_tool_example",
+    ],
+)
+
+cc_library(
+    name = "record_play_lib",
     hdrs = ["record_play.h"],
     deps = [
         "//cyber",
@@ -16,7 +28,7 @@ cc_binary(
     name = "record_play_example",
     srcs = ["record_play.cc"],
     deps = [
-        ":record_play",
+        ":record_play_lib",
         "//cyber:init",
     ],
 )
@@ -25,7 +37,7 @@ cc_library(
     name = "record_play_tool",
     hdrs = ["record_play_tool.h"],
     deps = [
-        ":record_play",
+        ":record_play_lib",
         "//cyber/message:protobuf_factory",
         "//cyber/record:record_reader",
         "//cyber/record:record_writer",
@@ -90,7 +102,7 @@ cc_test(
     data = ["testdata/cyber/conf/cyber.pb.conf"],
     tags = ["local"],
     deps = [
-        ":record_play",
+        ":record_play_lib",
         "//cyber:init",
         "//cyber/record:record_writer",
         "@com_google_googletest//:gtest",

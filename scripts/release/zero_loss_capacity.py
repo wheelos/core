@@ -1415,7 +1415,7 @@ def main(argv=None):
     glog_dir = output_dir / "glog"
     glog_dir.mkdir(parents=True, exist_ok=True)
     fixed_environment = {
-        "CYBER_PATH": str(repo_root / "cyber"),
+        "WHEELOS_RUNTIME_ROOT": str(repo_root / "cyber"),
         "CYBER_DOMAIN_ID": str(args.domain_id),
         "GLOG_log_dir": str(glog_dir),
     }

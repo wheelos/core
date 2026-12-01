@@ -3,8 +3,29 @@ set -euo pipefail
 if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
   exec /usr/local/bin/bazel --version
 fi
+# Isolate Bazel builds/tests from any active runtime environment in the shell.
+if [ -n "${WHEELOS_RUNTIME_ROOT:-}" ]; then
+  _clean_path=""
+  _old_ifs="$IFS"
+  IFS=":"
+  for _p in ${PATH:-}; do
+    case "$_p" in
+      "${WHEELOS_RUNTIME_ROOT}"/*|"${WHEELOS_RUNTIME_ROOT}") ;;
+      *) _clean_path="${_clean_path:+${_clean_path}:}${_p}" ;;
+    esac
+  done
+  IFS="$_old_ifs"
+  export PATH="$_clean_path"
+  unset _clean_path _old_ifs _p
+fi
+unset LD_LIBRARY_PATH PYTHONPATH PYTHONHOME RUNFILES_DIR RUNFILES_MANIFEST_FILE \
+  JAVA_RUNFILES APOLLO_ROOT_DIR CYBER_PATH WHEELOS_RUNTIME_ROOT \
+  WHEELOS_ASSET_ROOT WHEELOS_CONFIG_ROOT WHEELOS_RUNTIME_LIBRARY_PATH
+BAZELRC_ARGS=(--bazelrc=/workspace/scripts/testing/container.bazelrc)
+if [[ "${PWD}" == /workspace || "${PWD}" == /workspace/* ]]; then
+  BAZELRC_ARGS=(--bazelrc=/workspace/.bazelrc "${BAZELRC_ARGS[@]}")
+fi
 exec /usr/local/bin/bazel \
   --output_user_root=/cache/output \
-  --bazelrc=/workspace/.bazelrc \
-  --bazelrc=/workspace/scripts/testing/container.bazelrc \
+  "${BAZELRC_ARGS[@]}" \
   "$@"

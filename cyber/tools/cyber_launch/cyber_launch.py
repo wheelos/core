@@ -36,7 +36,7 @@ g_script_name = os.path.basename(sys.argv[0]).split(".")[0]
 g_process_pid = os.getpid()
 g_process_name = g_script_name + "_" + str(g_process_pid)
 
-cyber_path = os.getenv('WHEELOS_RUNTIME_ROOT') or os.getenv('CYBER_PATH')
+runtime_root_env = os.getenv('WHEELOS_RUNTIME_ROOT') or os.getenv('CYBER_PATH')
 _config_roots = None
 GRACEFUL_SHUTDOWN_TIMEOUT = 5.0
 TERMINATE_SHUTDOWN_TIMEOUT = 2.0
@@ -90,15 +90,16 @@ def _remove_launch_pid_file(pid_file, pid, start_time):
 
 def resolve_mainboard_binary():
     """Resolve mainboard from the runtime, PATH, or this target's runfiles."""
-    if cyber_path:
-        deployed_mainboard = os.path.join(cyber_path, 'bin', 'commands', 'mainboard')
-        runtime_config = os.path.join(cyber_path, 'conf', 'runtime.json')
+    if runtime_root_env:
+        deployed_mainboard = os.path.join(
+            runtime_root_env, 'bin', 'commands', 'mainboard')
+        runtime_config = os.path.join(runtime_root_env, 'conf', 'runtime.json')
         if (os.path.isfile(runtime_config) or
                 os.path.lexists(deployed_mainboard)):
             if (not os.path.isfile(deployed_mainboard) or
                     not os.access(deployed_mainboard, os.X_OK)):
                 raise RuntimeError(
-                    'CYBER_PATH mainboard is not an executable file: ' +
+                    'WHEELOS_RUNTIME_ROOT mainboard is not an executable file: ' +
                     deployed_mainboard)
             return os.path.abspath(deployed_mainboard)
 
@@ -159,7 +160,9 @@ def resolve_config_path(default_path):
                          default_path)
     configured_software_root, config_root_value = _get_config_roots()
     if not os.path.isabs(configured_software_root):
-        raise ValueError('APOLLO_ROOT_DIR must be an absolute path.')
+        raise ValueError(
+            'Software root must be an absolute path: ' +
+            configured_software_root)
 
     software_root = os.path.realpath(configured_software_root)
     key = default_path
@@ -629,10 +632,6 @@ def start(launch_file=''):
     if os.path.isabs(launch_file):
         launch_file = launch_file
     elif launch_file == os.path.basename(launch_file):
-        if not cyber_path:
-            logger.error(
-                'CYBER_PATH is required when a launch file is not explicitly specified.')
-            sys.exit(1)
         launch_file = os.path.join('launch', launch_file)
     try:
         launch_file, launch_source = resolve_config_path(launch_file)

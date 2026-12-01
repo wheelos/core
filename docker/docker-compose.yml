@@ -1,41 +1,31 @@
 services:
-  cyber-dev:
+  core-dev:
     build:
       context: ..
-      dockerfile: docker/dev.x86_64.dockerfile
-    container_name: ubuntu2204
-    image: cyber-core:latest
-
-    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-
+      dockerfile: docker/test.dockerfile
+      target: build
+      args:
+        TEST_UID: "${HOST_UID:?Run docker/enter_container.sh}"
+        TEST_GID: "${HOST_GID:?Run docker/enter_container.sh}"
+    image: "wheelos-core-dev-${HOST_UID}-${HOST_GID}:local"
+    user: "${HOST_UID:?Run docker/enter_container.sh}:${HOST_GID:?Run docker/enter_container.sh}"
     environment:
-      - HOST_USER=${HOST_USER:-developer}
-      - HOST_UID=${HOST_UID:-1000}
-      - HOST_GID=${HOST_GID:-1000}
-      - HOME=/home/${HOST_USER:-developer}
-      
+      HOME: /home/tester
+      PATH: /workspace/scripts/testing:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      PYTHONUSERBASE: /opt/python-userbase
+      WHEELOS_ACTIVE_RUNTIME_FILE: /home/tester/.wheelos/active_runtime
     volumes:
       - ..:/workspace
-      - ${BAZEL_CACHE:-/tmp/bazel-apollo-docker}:/home/${HOST_USER:-developer}/.cache/bazel
-      - ${PASSWD_FILE:-/tmp/wheelos-docker-passwd}:/etc/passwd:ro
-      - ${GROUP_FILE:-/tmp/wheelos-docker-group}:/etc/group:ro
-      
+      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/home:/home/tester
+      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/output:/cache/output
+      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/repository:/cache/repository
+      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/disk:/cache/disk
+      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/distdir:/cache/distdir
     working_dir: /workspace
+    command: ["sleep", "infinity"]
     ipc: private
     shm_size: ${SHM_SIZE:-1g}
-    network_mode: host
-    privileged: true
     ulimits:
       memlock:
         soft: -1
         hard: -1
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-    tty: true
-    stdin_open: true
-    restart: unless-stopped

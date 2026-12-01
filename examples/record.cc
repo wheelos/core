@@ -14,6 +14,7 @@
  * limitations under the License.
  *****************************************************************************/
 
+#include <iostream>
 #include <string>
 
 #include "cyber/proto/record.pb.h"
@@ -35,9 +36,8 @@ const char MESSAGE_TYPE_1[] = "apollo.cyber.proto.Test";
 const char MESSAGE_TYPE_2[] = "apollo.cyber.proto.Channel";
 const char PROTO_DESC[] = "1234567890";
 const char STR_10B[] = "1234567890";
-const char TEST_FILE[] = "test.record";
 
-void test_write(const std::string &writefile) {
+void test_write(const std::string& writefile) {
   RecordWriter writer;
   writer.SetSizeOfFileSegmentation(0);
   writer.SetIntervalOfFileSegmentation(0);
@@ -50,7 +50,7 @@ void test_write(const std::string &writefile) {
   writer.Close();
 }
 
-void test_read(const std::string &readfile) {
+void test_read(const std::string& readfile) {
   RecordReader reader(readfile);
   RecordMessage message;
   uint64_t msg_count = reader.GetMessageNumber(CHANNEL_NAME_1);
@@ -75,10 +75,14 @@ void test_read(const std::string &readfile) {
   AINFO << "MSG validmsg:totalcount: " << valid << ":" << msg_count;
 }
 
-int main(int argc, char *argv[]) {
+int main(int argc, char* argv[]) {
+  if (argc != 2) {
+    std::cerr << "usage: record <output.record>" << std::endl;
+    return 1;
+  }
   apollo::cyber::Init(argv[0]);
-  test_write(TEST_FILE);
+  test_write(argv[1]);
   sleep(1);
-  test_read(TEST_FILE);
+  test_read(argv[1]);
   return 0;
 }

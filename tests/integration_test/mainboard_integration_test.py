@@ -15,6 +15,7 @@
 # limitations under the License.
 
 import os
+from pathlib import Path
 import shutil
 import signal
 import subprocess
@@ -27,12 +28,13 @@ def _runfile(*parts):
     return os.path.join(os.environ["TEST_SRCDIR"], os.environ["TEST_WORKSPACE"], *parts)
 
 
-def _mainboard_environment(software_root=None):
-    root = software_root or os.path.realpath(_runfile())
+def _mainboard_environment(runtime_root=None):
+    root = runtime_root or str(
+        Path(_runfile("cyber", "conf", "cyber.pb.conf")).resolve().parents[1]
+    )
     return {
         **os.environ,
-        "APOLLO_ROOT_DIR": root,
-        "CYBER_PATH": os.path.join(root, "cyber"),
+        "WHEELOS_RUNTIME_ROOT": root,
     }
 
 
@@ -98,7 +100,7 @@ class MainboardIntegrationTest(unittest.TestCase):
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                env=_mainboard_environment(software_root),
+                env=_mainboard_environment(os.path.join(software_root, "cyber")),
                 text=True,
             ) as process:
                 try:

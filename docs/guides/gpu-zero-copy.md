@@ -32,11 +32,7 @@ the repository's `rules_cuda` toolchain and expects the CUDA toolkit at
 `/usr/local/cuda` (the path configured in `MODULE.bazel`):
 
 ```bash
-bazel build --config=cuda \
-  //examples:gpu_talker \
-  //examples:gpu_listener \
-  //examples:gpu_inference_talker \
-  //examples:gpu_inference_listener
+bazel build --config=cuda //examples:gpu_runtime
 ```
 
 On a target configured for NvSci, use `--config=orin` instead; the target
@@ -44,29 +40,27 @@ NvSci SDK libraries must be installed. CUDA-only GPU targets are marked
 incompatible in the default CPU build, so commands such as `bazel build
 //cyber/...` do not try to compile CUDA examples or tests.
 
-Before running binaries from `bazel-bin`, source the runtime environment:
+Select the built GPU product (this also activates it across container shells):
 
 ```bash
-source scripts/env/runtime.bash
+use-runtime //examples:gpu_runtime -- --config=cuda
 ```
 
 ## Start the listener and talker
 
 Start the listener first so that it can register before frames are published.
-Use two terminals, and source the runtime environment in each terminal.
+Use two container terminals (`bash docker/enter_container.sh`).
 
 **Terminal 1 — listener**
 
 ```bash
-source scripts/env/runtime.bash
-./bazel-bin/examples/gpu_listener
+gpu_listener
 ```
 
 **Terminal 2 — talker**
 
 ```bash
-source scripts/env/runtime.bash
-./bazel-bin/examples/gpu_talker
+gpu_talker
 ```
 
 The talker logs a publication message every 100 frames. The listener logs
@@ -131,12 +125,10 @@ Start the listener first, then publish 20 frames:
 
 ```bash
 # Terminal 1
-source scripts/env/runtime.bash
-./bazel-bin/examples/gpu_inference_listener 1
+gpu_inference_listener 1
 
 # Terminal 2
-source scripts/env/runtime.bash
-./bazel-bin/examples/gpu_inference_talker /tmp/red.ppm 20
+gpu_inference_talker /tmp/red.ppm 20
 ```
 
 The two processes must overlap during startup: the listener bootstraps its GPU
@@ -147,7 +139,7 @@ The example requires a registered consumer for each publish and waits for an
 ACK of the first frame before sending the rest. That bounded data-plane
 handshake detects a listener that is registered but not yet receiving data,
 instead of relying on a fixed discovery delay.
-With the runtime environment above, GLOG output is written under `data/log`.
+The generated runtime defaults to stderr logging unless configured otherwise.
 
 Class `1` corresponds to red-dominant input; class `0` corresponds to dark
 input. The listener reports the class, channel means, GPU kernel time, and

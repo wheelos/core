@@ -49,7 +49,7 @@ def resolve_single_bazel_output(target: str) -> Path:
 
 
 def stage_python_modules() -> None:
-    source_root = REPO_ROOT / "cyber" / "python" / "cyber_py3"
+    source_root = REPO_ROOT / "cyber" / "python" / "pycyber"
     for module_name in PY_MODULES:
         shutil.copy2(source_root / module_name, SRC_ROOT / module_name)
 

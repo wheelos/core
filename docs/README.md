@@ -53,6 +53,7 @@ This repository has two documentation layers:
 - [Python API](doxy-docs/source/api/pythonapi_index.rst)
 - [C++ API guide](doxy-docs/source/cpp-api.md)
 - [Python API guide](doxy-docs/source/python-api.md)
+- [Runtime modules and products](reference/runtime-composition.md)
 - [Terms](doxy-docs/source/terms.md)
 
 ## Structure

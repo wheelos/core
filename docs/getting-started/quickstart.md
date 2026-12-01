@@ -1,53 +1,26 @@
 # Quick start
 
-## Before you begin
-
-Use the repository's `common_component_example` as the minimum runnable example.
-
-## Steps
-
-### 1. Build the example
+From the Core checkout, enter the Ubuntu container:
 
 ```bash
-bazel build //examples/common_component_example/...
+bash docker/enter_container.sh
 ```
 
-### 2. Start the component
+Activate the standalone timer component example once, then start it with
+`mainboard` or `cyber_launch`:
 
 ```bash
-export GLOG_alsologtostderr=1
-cyber_launch start examples/common_component_example/common.launch
+use-runtime //examples/timer_component_example:runtime
+mainboard -d dag/timer_component_example/timer.dag
+# Or: cyber_launch start launch/timer_component_example/timer.launch
 ```
 
-Equivalent direct launch:
+Look for `timer_component_example: Write drivermsg` and stop with Ctrl+C.
+The active runtime stays remembered across container terminals until you run
+`use-runtime` on another target or `use-runtime --clear`.
 
-```bash
-mainboard -d examples/common_component_example/common.dag
-```
-
-### 3. Run the writers
-
-Open two separate terminals and run:
-
-```bash
-bazel run //examples/common_component_example:channel_test_writer
-bazel run //examples/common_component_example:channel_prediction_writer
-```
-
-## Verify
-
-The component receives messages and prints output in the terminal running `cyber_launch` or `mainboard`.
-
-## Next
-
-- [Common component example](../../examples/common_component_example/README.md)
-- [Timer component example](../../examples/timer_component_example/README.md)
-- [Source build and run](../guides/source-build-and-run.md)
-- [Package installation and run](../guides/package-installation.md)
-- [Secondary development and integration](../guides/secondary-development.md)
-- [Release and verification](../guides/release-and-verification.md)
-- [Performance testing](../guides/performance-testing.md)
-- [Publish/Subscribe Basics](../guides/pubsub-basics.md)
-- [GPU zero-copy usage guide](../guides/gpu-zero-copy.md)
-- [Zero-Copy and Sensor Data](../guides/zero-copy-and-sensor-data.md)
-- [Python Quick Start](../guides/python-quickstart.md)
+To create your own component, follow
+[component development](../guides/component-development.md). For the combined
+CPU example product (`//examples:runtime`), multi-process common example, and
+other commands, see [source build and run](../guides/source-build-and-run.md).
+For installed Core tools see [package installation](../guides/package-installation.md).

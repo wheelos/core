@@ -1,54 +1,29 @@
 # Package installation and run
 
-Use this path when you want to run the runtime from a published native bundle rather than from the repository checkout.
-
-## Before you begin
-
-This guide is for running the installed runtime bundle. If you are integrating `wheelos_core` into another Bazel project, see [Secondary development and integration](secondary-development.md) instead.
-
-Build the native bundle:
+Build the Core tools-only runtime inside the Core Ubuntu container:
 
 ```bash
-bazel build //:wheelos_core
-DEB="$(find bazel-bin -maxdepth 1 -name 'wheelos_core_*.deb' -print -quit)"
-sudo apt install "$DEB"
+bazel build --config=ci //:core_deb
+DEB="$(bazel cquery --config=ci //:core_deb --output=files | grep '\.deb$')"
 ```
 
-Then load the installed runtime environment:
-
-```bash
-source /opt/wheelos_core/setup.bash
-```
-
-## Verify the installation
+Install the resulting Debian package using your deployment procedure. It
+places the relocatable runtime in `/opt/wheelos/core` and exposes its command
+wrappers on `PATH` through `/etc/profile.d/wheelos-core.sh`; installation does
+not start devices or processes. In a new login shell run:
 
 ```bash
 cyber_launch --help
-mainboard --help
-cyber_monitor --help
-cyber_recorder play --help
 ```
 
-If these commands succeed, the installed runtime is available in the current shell.
-
-## Run the packaged runtime
-
-Launch a DAG through the installed tools:
+To load the full runtime environment into an existing shell (including Python
+paths and `WHEELOS_RUNTIME_ROOT`), run:
 
 ```bash
-cyber_launch start examples/common_component_example/common.launch
+source /opt/wheelos/core/bin/setup.bash
 ```
 
-Or run the direct component entry point:
-
-```bash
-mainboard -d examples/common_component_example/common.dag
-```
-
-For a quick smoke test, use the repository example as described in the quick-start guide.
-
-## Next
-
-- [Source build and run](source-build-and-run.md)
-- [Installation and setup](../getting-started/installation.md)
-- [Quick start](../getting-started/quickstart.md)
+This package contains Core tools, not example modules. To deliver and run
+examples, assemble `//examples:runtime_package` or
+`//examples:runtime_install` as described in
+[source build and run](source-build-and-run.md).

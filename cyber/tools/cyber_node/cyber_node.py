@@ -20,7 +20,7 @@ import sys
 
 from optparse import OptionParser
 
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber
 from cyber.proto.role_attributes_pb2 import RoleAttributes
 
 

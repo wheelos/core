@@ -15,10 +15,12 @@
 #ifndef CYBER_EXAMPLES_RECORD_PLAY_RECORD_PLAY_H_
 #define CYBER_EXAMPLES_RECORD_PLAY_RECORD_PLAY_H_
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -27,15 +29,14 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
-#include <thread>
 #include <vector>
-
-#include <unistd.h>
 
 #include "google/protobuf/descriptor.h"
 #include "google/protobuf/message.h"
+
 #include "cyber/common/log.h"
 #include "cyber/message/message_traits.h"
 #include "cyber/message/protobuf_factory.h"
@@ -48,7 +49,6 @@ namespace cyber {
 namespace examples {
 namespace record_play {
 
-constexpr char kDefaultRecordPath[] = "/mnt/synology/apollo/sensor_rgb.record";
 constexpr char kImageFront6mm[] = "/apollo/sensor/camera/front_6mm/image";
 constexpr char kImageFront12mm[] = "/apollo/sensor/camera/front_12mm/image";
 constexpr char kPointCloud64[] =
@@ -95,12 +95,12 @@ using ChannelItems = std::map<std::string, RecordPlayItems>;
 
 inline std::string SanitizeName(const std::string& value) {
   std::string result = value;
-  std::replace_if(result.begin(), result.end(),
-                  [](char c) {
-                    return !(std::isalnum(static_cast<unsigned char>(c)) ||
-                             c == '_');
-                  },
-                  '_');
+  std::replace_if(
+      result.begin(), result.end(),
+      [](char c) {
+        return !(std::isalnum(static_cast<unsigned char>(c)) || c == '_');
+      },
+      '_');
   return result;
 }
 
@@ -142,8 +142,7 @@ inline bool LoadRecordPlayItems(const std::string& record_path,
   auto* factory = message::ProtobufFactory::Instance();
   for (const auto& channel : reader.GetChannelList()) {
     const auto& descriptor = reader.GetProtoDesc(channel);
-    if (!descriptor.empty() &&
-        !transport::IsPodSchemaDescriptor(descriptor)) {
+    if (!descriptor.empty() && !transport::IsPodSchemaDescriptor(descriptor)) {
       if (!factory->RegisterMessage(descriptor)) {
         AERROR << "failed to register protobuf descriptor for " << channel;
         return false;
@@ -174,8 +173,8 @@ inline bool LoadRecordPlayItems(const std::string& record_path,
     RecordPlayItem item;
     item.channel_name = message.channel_name;
     item.source_size = message.content.size();
-    item.header.payload_kind = static_cast<uint32_t>(
-        PayloadKindForChannel(message.channel_name));
+    item.header.payload_kind =
+        static_cast<uint32_t>(PayloadKindForChannel(message.channel_name));
     item.header.timestamp_ns = message.time;
     item.header.frame_id = items->size();
     transport::PodChunkView pod_view;
@@ -270,8 +269,8 @@ inline bool LoadRecordPlayItems(const std::string& record_path,
 
         const auto* width_field = find_field(descriptor, {"width"});
         const auto* height_field = find_field(descriptor, {"height"});
-        const auto* stride_field = find_field(
-            descriptor, {"step", "row_step", "point_step"});
+        const auto* stride_field =
+            find_field(descriptor, {"step", "row_step", "point_step"});
         const auto read_uint32 =
             [&](const google::protobuf::FieldDescriptor* field) {
               if (field == nullptr || field->is_repeated()) {
@@ -308,7 +307,7 @@ inline bool LoadRecordPlayItems(const std::string& record_path,
                         encoding.size()));
         }
       }
-      }
+    }
     item.payload_hash = HashBytes(item.payload.data(), item.payload.size());
     item.header.payload_size = static_cast<uint32_t>(item.payload.size());
     if (!preserve_header) {
@@ -364,9 +363,9 @@ inline bool HeadersEqual(const transport::PodChunkHeader& lhs,
   return lhs.magic == rhs.magic && lhs.version == rhs.version &&
          lhs.header_size == rhs.header_size &&
          lhs.payload_kind == rhs.payload_kind &&
-         lhs.timestamp_ns == rhs.timestamp_ns &&
-         lhs.frame_id == rhs.frame_id && lhs.width == rhs.width &&
-         lhs.height == rhs.height && lhs.stride_bytes == rhs.stride_bytes &&
+         lhs.timestamp_ns == rhs.timestamp_ns && lhs.frame_id == rhs.frame_id &&
+         lhs.width == rhs.width && lhs.height == rhs.height &&
+         lhs.stride_bytes == rhs.stride_bytes &&
          lhs.pixel_format == rhs.pixel_format &&
          lhs.payload_size == rhs.payload_size &&
          lhs.schema_hash == rhs.schema_hash &&
@@ -374,7 +373,8 @@ inline bool HeadersEqual(const transport::PodChunkHeader& lhs,
                     std::begin(rhs.reserved));
 }
 
-inline bool BuildChunk(const RecordPlayItem& item, std::vector<uint8_t>* chunk) {
+inline bool BuildChunk(const RecordPlayItem& item,
+                       std::vector<uint8_t>* chunk) {
   if (chunk == nullptr) {
     return false;
   }
@@ -388,10 +388,9 @@ inline bool BuildChunk(const RecordPlayItem& item, std::vector<uint8_t>* chunk) 
 }
 
 template <typename WriterMap>
-inline bool PublishSchedule(const RecordPlaySchedule& schedule,
-                            const WriterMap& writers,
-                            std::chrono::milliseconds interval =
-                                std::chrono::milliseconds(0)) {
+inline bool PublishSchedule(
+    const RecordPlaySchedule& schedule, const WriterMap& writers,
+    std::chrono::milliseconds interval = std::chrono::milliseconds(0)) {
   for (const auto& item : schedule) {
     const auto writer_it = writers.find(item.channel_name);
     if (writer_it == writers.end()) {
@@ -399,9 +398,8 @@ inline bool PublishSchedule(const RecordPlaySchedule& schedule,
       return false;
     }
     auto& writer = writer_it->second;
-    auto msg = std::make_shared<transport::PodMessage>(MakeHeader(item),
-                                                       item.payload.data(),
-                                                       item.payload.size());
+    auto msg = std::make_shared<transport::PodMessage>(
+        MakeHeader(item), item.payload.data(), item.payload.size());
     if (!writer->Write(msg)) {
       AERROR << "publish failed for " << item.channel_name;
       return false;
@@ -423,8 +421,7 @@ inline bool ValidateChunk(const transport::PodMessage& message,
     return false;
   }
   const auto view = message.View();
-  return view.payload != nullptr &&
-         view.payload_size == item.payload.size() &&
+  return view.payload != nullptr && view.payload_size == item.payload.size() &&
          std::memcmp(view.payload, item.payload.data(), item.payload.size()) ==
              0;
 }

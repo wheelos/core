@@ -25,7 +25,8 @@ def child_env(root: Path) -> dict[str, str]:
     if existing_pythonpath:
         path_entries.append(existing_pythonpath)
     env["PYTHONPATH"] = os.pathsep.join(path_entries)
-    env["CYBER_PATH"] = str(root / "cyber")
+    env.pop("WHEELOS_RUNTIME_ROOT", None)
+    env.pop("CYBER_PATH", None)
     env["CYBER_DOMAIN_ID"] = "81"
     env["CYBER_IP"] = "127.0.0.1"
     env["GLOG_log_dir"] = str(log_dir)

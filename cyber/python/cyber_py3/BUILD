@@ -1,66 +1,64 @@
 load("@rules_python//python:defs.bzl", "py_library")
 
-package(default_visibility = ["//:internal"])
+package(default_visibility = ["//visibility:public"])
 
 filegroup(
     name = "runtime_files",
-    srcs = glob([
-        "*.py",
-    ]),
+    srcs = glob(["*.py"]),
 )
 
 py_library(
     name = "internal",
-    srcs = ["_internal.py"],
-    data = [
-        "//cyber:runtime_resources",
-        "//cyber/python/internal:_cyber_wrapper",
+    srcs = [
+        "__init__.py",
+        "_internal.py",
     ],
+    deps = ["//cyber/python/pycyber:internal"],
 )
 
 py_library(
     name = "cyber_time",
     srcs = ["cyber_time.py"],
-    visibility = ["//visibility:public"],
-    deps = [":internal"],
+    deps = [
+        ":internal",
+        "//cyber/python/pycyber:cyber_time",
+    ],
 )
 
 py_library(
     name = "cyber",
     srcs = ["cyber.py"],
-    visibility = ["//visibility:public"],
     deps = [
         ":internal",
-        "@com_google_protobuf//:protobuf_python",
+        "//cyber/python/pycyber:cyber",
     ],
 )
 
 py_library(
     name = "cyber_timer",
     srcs = ["cyber_timer.py"],
-    visibility = ["//visibility:public"],
     deps = [
         ":cyber",
         ":internal",
+        "//cyber/python/pycyber:cyber_timer",
     ],
 )
 
 py_library(
     name = "parameter",
     srcs = ["parameter.py"],
-    visibility = ["//visibility:public"],
     deps = [
         ":internal",
+        "//cyber/python/pycyber:parameter",
     ],
 )
 
 py_library(
     name = "record",
     srcs = ["record.py"],
-    visibility = ["//visibility:public"],
     deps = [
         ":cyber",
         ":internal",
-        "@com_google_protobuf//:protobuf_python",
+        "//cyber/python/pycyber:record",
     ],
 )

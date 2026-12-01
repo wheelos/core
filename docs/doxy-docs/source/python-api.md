@@ -14,13 +14,14 @@ python3 -m pip install artifacts/release/pycyber/pycyber-*.whl
 ```
 
 For a Bazel Python target, depend on
-`@wheelos_core//cyber/python/cyber_py3:cyber` instead of modifying
-`PYTHONPATH`.
+`@wheelos_core//cyber/python/pycyber:cyber` instead of modifying
+`PYTHONPATH`. (`@wheelos_core//cyber/python/cyber_py3:cyber` remains as a
+compatibility shim.)
 
 ## Lifecycle and pub/sub
 
 ```python
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber
 from my_messages_pb2 import Chatter
 
 
@@ -53,7 +54,7 @@ Close nodes and resources explicitly, or use their context-manager forms.
 ## Services
 
 ```python
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber
 from my_messages_pb2 import Driver
 
 
@@ -84,7 +85,7 @@ cyber.shutdown()
 ## Record files
 
 ```python
-from cyber.python.cyber_py3 import record
+from pycyber import record
 
 
 with record.RecordWriter() as writer:
@@ -104,7 +105,7 @@ Use `get_messagenumber`, `get_messagetype`, `get_protodesc`, and
 ## Time and rate
 
 ```python
-from cyber.python.cyber_py3.cyber_time import Duration, Rate, Time
+from pycyber.cyber_time import Duration, Rate, Time
 
 started = Time.now()
 Rate(10.0).sleep()
@@ -121,7 +122,7 @@ frequency in cycles per second.
 The Python bindings expose discovery helpers for diagnostics:
 
 ```python
-from cyber.python.cyber_py3.cyber import ChannelUtils, NodeUtils, ServiceUtils
+from pycyber.cyber import ChannelUtils, NodeUtils, ServiceUtils
 
 channels = ChannelUtils.get_channels()
 nodes = NodeUtils.get_nodes()

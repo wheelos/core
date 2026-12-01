@@ -9,6 +9,8 @@ def _module_impl(ctx):
     asserts.equals(env, "example", info.name)
     destinations = [destination for _, destination in info.entries]
     asserts.true(env, "conf/example/example.conf" in destinations)
+    asserts.true(env, "dag/example/example.conf" in destinations)
+    asserts.true(env, "launch/example/example.conf" in destinations)
     asserts.true(env, "assets/models/example/model.txt" in destinations)
     asserts.true(env, "models/example/model.txt" in destinations)
     asserts.true(env, "conf/example/generated/" in destinations)
@@ -54,45 +56,56 @@ def runtime_analysis_tests(name):
     )
     _directory_fixture(name = "directory_fixture", testonly = True)
     runtime_module(
-        name = "example_module",
+        name = "example",
         testonly = True,
         components = [":fixture_dependency", ":libfixture_component.so"],
         executables = [":fixture_diagnose"],
+        dags = ["tests/example.conf"],
+        launches = ["tests/example.conf"],
         files = {
             "tests/example.conf": "conf/example/example.conf",
             ":directory_fixture": "conf/example/generated/",
         },
         resources = [":example_resources"],
-        module_name = "example",
     )
-    _module_test(name = "module_analysis_test", target_under_test = ":example_module")
+    _module_test(name = "module_analysis_test", target_under_test = ":example")
     for case, destination, expected in [
         ("reserved", "conf/cyber.pb.conf", "shared Cyber configuration is owned by runtime_layout"),
-        ("traversal", "conf/example/../bad", "unsafe runtime destination"),
+        ("traversal", "conf/traversal/../bad", "unsafe runtime destination"),
         ("foreign", "conf/other/bad", "cannot own"),
     ]:
         runtime_module(
-            name = case + "_module",
+            name = case,
             testonly = True,
             tags = ["manual"],
-            module_name = "example",
             files = {"tests/example.conf": destination},
         )
         _failure_test(
             name = case + "_analysis_test",
-            target_under_test = ":" + case + "_module",
+            target_under_test = ":" + case,
             expected = expected,
         )
-    runtime_module(
-        name = "duplicate_module",
+    native.filegroup(
+        name = "empty_component",
+        srcs = [],
         testonly = True,
-        module_name = "example",
+    )
+    runtime_module(
+        name = "empty_component_module",
+        testonly = True,
+        tags = ["manual"],
+        components = [":empty_component"],
+    )
+    _failure_test(
+        name = "empty_component_analysis_test",
+        target_under_test = ":empty_component_module",
+        expected = "runtime component target produced no files",
     )
     runtime_layout(
         name = "duplicate_layout",
         testonly = True,
         tags = ["manual"],
-        modules = [":example_module", ":duplicate_module"],
+        modules = [":example", "//runtime/tests/duplicate:example"],
         tools = {},
         python_runtime = [],
         cyber_conf = "tests/example.conf",
@@ -131,7 +144,7 @@ def runtime_analysis_tests(name):
     runtime_layout(
         name = "product_override_layout",
         testonly = True,
-        modules = [":example_module"],
+        modules = [":example"],
         files = {
             "tests/models/model.txt": "conf/example/example.conf",
         },
@@ -150,6 +163,7 @@ def runtime_analysis_tests(name):
             ":reserved_analysis_test",
             ":traversal_analysis_test",
             ":foreign_analysis_test",
+            ":empty_component_analysis_test",
             ":duplicate_analysis_test",
             ":defaults_analysis_test",
             ":required_input_analysis_test",

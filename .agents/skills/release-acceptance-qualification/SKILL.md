@@ -52,13 +52,13 @@ approved only when all three parts pass completely:
      --skip-baseline
    ```
    Artifacts generated:
-   - `artifacts/release/core/wheelos_core_*.deb`: Native runtime bundle.
+   - `artifacts/release/core/wheelos-core_*.deb`: Native runtime bundle.
    - `artifacts/release/pycyber/*.whl` and `*.tar.gz`: Python package distributions.
    - `artifacts/release/pycyber/SHA256SUMS` and `artifacts/release/manifest.txt`.
 
 3. **Customer Native Installation Check:**
    - Unpack/install `.deb` package into an isolated root directory.
-   - Source `/opt/wheelos_core/setup.bash`.
+   - Source `/opt/wheelos/core/bin/setup.bash`.
    - Verify tool binaries execute:
      ```bash
      mainboard --help
@@ -66,7 +66,7 @@ approved only when all three parts pass completely:
      cyber_monitor -h
      cyber_launch --help
      ```
-   - Verify shared libraries exist under `/opt/wheelos_core/lib/libcyber_core.so`.
+   - Verify shared libraries exist under `/opt/wheelos/core/lib/libcyber_core.so`.
 
 4. **Python Installation & Import Check:**
    - In a fresh, isolated Python 3.10 virtualenv:

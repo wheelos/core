@@ -16,15 +16,15 @@ Use this path when you want the installed runtime bundle and a system-level entr
 
 - [Package installation and run](../guides/package-installation.md)
 
-## Common prerequisite
+## Build prerequisites
 
-Install the repository build dependencies before either path:
+For source builds, use the Core Ubuntu container described in
+[source build and run](../guides/source-build-and-run.md); it supplies the build
+tools without installing them on the host. An already-built runtime package
+does not require the source build toolchain to run.
 
-```bash
-sudo bash scripts/deploy/build.sh
-```
-
-The repository uses Bzlmod and resolves external modules from the configured Bazel registries. Ensure network access to `https://bcr.wheelos.cn/` and the default Bazel BCR before building. In an offline or air-gapped environment, use the vendor/offline build flow instead of a standard checkout build.
+Source builds use Bzlmod and the configured Bazel registries. Provide registry
+access or use the repository's vendor/offline build flow.
 
 ## Decision guide
 

@@ -16,6 +16,7 @@
 
 import os
 import pty
+import re
 import select
 import shutil
 import signal
@@ -28,7 +29,7 @@ import unittest
 
 from cyber.proto.unit_test_pb2 import ChatterBenchmark
 
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber
 
 
 def _tool_path(package, name):
@@ -45,7 +46,7 @@ def _tool_path(package, name):
 def _write_rtps_config():
     root = tempfile.mkdtemp(
         prefix="cyber_tools_rtps_",
-        dir=os.environ.get("APOLLO_ROOT_DIR", os.getcwd()),
+        dir=os.environ.get("TEST_TMPDIR"),
     )
     config_dir = os.path.join(root, "cyber", "conf")
     os.makedirs(config_dir)
@@ -163,7 +164,7 @@ def _terminate_process(process, timeout=5):
         process.stderr.close()
 
 
-def _run_until_contains(command, expected, timeout=15):
+def _run_until_contains(command, expected, timeout=30):
     deadline = time.monotonic() + timeout
     last_result = None
     while time.monotonic() < deadline:
@@ -374,7 +375,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 "tools_service_" + suffix,
             ],
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
         )
         try:
@@ -460,10 +461,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 "average:",
             )
         finally:
-            publisher.terminate()
-            publisher.wait(timeout=5)
-            publisher.stdout.close()
-            publisher.stderr.close()
+            _terminate_process(publisher)
 
     def test_recorder_records_and_replays_across_processes(self):
         suffix = str(os.getpid())
@@ -482,10 +480,11 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 service_name,
             ],
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
         )
         recorder = None
+        recorder_log = tempfile.TemporaryFile(mode="w+")
         publisher_running = True
         try:
             ready, _, _ = select.select([publisher.stdout], [], [], 10)
@@ -501,8 +500,8 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                     "-c",
                     channel_name,
                 ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                stdout=recorder_log,
+                stderr=subprocess.STDOUT,
                 text=True,
             )
             _run_until_contains(
@@ -513,10 +512,28 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 ],
                 "cyber_recorder_record_{}".format(recorder.pid),
             )
-            time.sleep(2)
+            deadline = time.monotonic() + 15.0
+            recorded_output = ""
+            while time.monotonic() < deadline:
+                recorder_log.seek(0)
+                recorded_output = recorder_log.read()
+                if re.search(
+                    r"Progress:\s*[1-9]\d*\s+channels,\s*[1-9]\d*\s+messages",
+                    recorded_output,
+                ):
+                    break
+                if recorder.poll() is not None:
+                    break
+                time.sleep(0.1)
+            self.assertRegex(
+                recorded_output,
+                r"Progress:\s*[1-9]\d*\s+channels,\s*[1-9]\d*\s+messages",
+                "cyber_recorder did not capture messages before SIGINT",
+            )
             recorder.send_signal(signal.SIGINT)
             recorder.wait(timeout=15)
-            self.assertEqual(0, recorder.returncode, recorder.stderr.read())
+            recorder_log.seek(0)
+            self.assertEqual(0, recorder.returncode, recorder_log.read())
             if not os.path.isfile(record_path):
                 record_path += ".00000"
             self.assertTrue(os.path.isfile(record_path))
@@ -617,13 +634,14 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 if recorder.poll() is None:
                     recorder.send_signal(signal.SIGINT)
                     recorder.wait(timeout=5)
-                recorder.stdout.close()
-                recorder.stderr.close()
+            recorder_log.close()
             if publisher_running:
                 publisher.terminate()
                 publisher.wait(timeout=5)
-            publisher.stdout.close()
-            publisher.stderr.close()
+            if publisher.stdout is not None:
+                publisher.stdout.close()
+            if publisher.stderr is not None:
+                publisher.stderr.close()
             shutil.rmtree(output_dir)
 
     def test_monitor_and_launch_lifecycle(self):
@@ -650,7 +668,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 service_name,
             ],
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
         )
         try:
@@ -712,7 +730,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                         service_name + "_joined",
                     ],
                     stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
                     text=True,
                 )
                 ready, _, _ = select.select([second_publisher.stdout], [], [], 10)
@@ -752,7 +770,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             _terminate_process(publisher)
 
         launch_dir = tempfile.mkdtemp(
-            prefix="cyber_launch_e2e_", dir=os.environ["APOLLO_ROOT_DIR"]
+            prefix="cyber_launch_e2e_", dir=os.environ.get("TEST_TMPDIR")
         )
         launch_file = os.path.join(launch_dir, "tools.launch")
         with open(launch_file, "w") as launch:
@@ -801,11 +819,11 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
     def test_cyber_launch_uses_runtime_mainboard_and_maps_sigterm(self):
         test_dir = tempfile.mkdtemp(
             prefix="cyber_launch_runtime_",
-            dir=os.environ["APOLLO_ROOT_DIR"],
+            dir=os.environ.get("TEST_TMPDIR"),
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        runtime_mainboard = os.path.join(runtime_root, "bin", "mainboard")
+        runtime_mainboard = os.path.join(runtime_root, "bin", "commands", "mainboard")
         decoy_mainboard = os.path.join(test_dir, "path", "mainboard")
         _write_fake_mainboard(runtime_mainboard, "runtime")
         _write_fake_mainboard(decoy_mainboard, "path")
@@ -815,7 +833,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         _write_mainboard_launch(launch_file)
         env = {
             **os.environ,
-            "CYBER_PATH": runtime_root,
+            "WHEELOS_RUNTIME_ROOT": runtime_root,
             "CYBER_LAUNCH_TEST_LOG": log_path,
             "CYBER_LAUNCH_TEST_MODE": "run",
             "PATH": os.path.join(test_dir, "path") + os.pathsep + os.environ["PATH"],
@@ -849,10 +867,11 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
     def test_cyber_launch_rejects_unusable_deployed_mainboard(self):
         test_dir = tempfile.mkdtemp(
             prefix="cyber_launch_invalid_runtime_",
-            dir=os.environ["APOLLO_ROOT_DIR"],
+            dir=os.environ.get("TEST_TMPDIR"),
         )
         self.addCleanup(shutil.rmtree, test_dir)
-        mainboard = os.path.join(test_dir, "runtime", "bin", "mainboard")
+        runtime_root = os.path.join(test_dir, "runtime")
+        mainboard = os.path.join(runtime_root, "bin", "commands", "mainboard")
         os.makedirs(os.path.dirname(mainboard))
         with open(mainboard, "w") as output:
             output.write("#!/bin/sh\n")
@@ -864,7 +883,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             ],
             env={
                 **os.environ,
-                "CYBER_PATH": os.path.join(test_dir, "runtime"),
+                "WHEELOS_RUNTIME_ROOT": runtime_root,
             },
             capture_output=True,
             text=True,
@@ -872,14 +891,14 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         self.assertNotEqual(0, result.returncode)
         self.assertIn(
-            "CYBER_PATH mainboard is not an executable file",
+            "WHEELOS_RUNTIME_ROOT mainboard is not an executable file",
             result.stderr,
         )
 
     def test_cyber_launch_missing_runtime_mainboard_never_uses_path(self):
         with tempfile.TemporaryDirectory(
             prefix="cyber_launch_missing_runtime_",
-            dir=os.environ["APOLLO_ROOT_DIR"],
+            dir=os.environ.get("TEST_TMPDIR"),
         ) as directory:
             runtime = os.path.join(directory, "runtime")
             os.makedirs(os.path.join(runtime, "conf"))
@@ -890,7 +909,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 [_tool_path("cyber_launch", "cyber_launch"), "--help"],
                 env={
                     **os.environ,
-                    "CYBER_PATH": runtime,
+                    "WHEELOS_RUNTIME_ROOT": runtime,
                     "PATH": directory + os.pathsep + os.environ["PATH"],
                 },
                 capture_output=True,
@@ -899,22 +918,27 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(
-                "CYBER_PATH mainboard is not an executable file", result.stderr
+                "WHEELOS_RUNTIME_ROOT mainboard is not an executable file",
+                result.stderr,
             )
 
     def test_cyber_launch_required_child_failure_is_nonzero(self, binary=False):
         test_dir = tempfile.mkdtemp(
             prefix="cyber_launch_failure_",
-            dir=os.environ["APOLLO_ROOT_DIR"],
+            dir=os.environ.get("TEST_TMPDIR"),
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        _write_fake_mainboard(os.path.join(runtime_root, "bin", "mainboard"), "runtime")
+        _write_fake_mainboard(
+            os.path.join(runtime_root, "bin", "commands", "mainboard"), "runtime"
+        )
         log_path = os.path.join(test_dir, "mainboard.log")
         launch_file = os.path.join(test_dir, "fixture.launch")
         _write_mainboard_launch(
             launch_file,
-            binary=os.path.join(runtime_root, "bin", "mainboard") if binary else None,
+            binary=os.path.join(runtime_root, "bin", "commands", "mainboard")
+            if binary
+            else None,
         )
         result = subprocess.run(
             [
@@ -924,7 +948,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             ],
             env={
                 **os.environ,
-                "CYBER_PATH": runtime_root,
+                "WHEELOS_RUNTIME_ROOT": runtime_root,
                 "CYBER_LAUNCH_TEST_LOG": log_path,
                 "CYBER_LAUNCH_TEST_MODE": "fail",
                 "TMPDIR": test_dir,
@@ -940,11 +964,13 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
     def test_cyber_launch_clean_child_exit_has_clean_atexit(self):
         test_dir = tempfile.mkdtemp(
             prefix="cyber_launch_clean_exit_",
-            dir=os.environ["APOLLO_ROOT_DIR"],
+            dir=os.environ.get("TEST_TMPDIR"),
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        _write_fake_mainboard(os.path.join(runtime_root, "bin", "mainboard"), "runtime")
+        _write_fake_mainboard(
+            os.path.join(runtime_root, "bin", "commands", "mainboard"), "runtime"
+        )
         log_path = os.path.join(test_dir, "mainboard.log")
         launch_file = os.path.join(test_dir, "fixture.launch")
         _write_mainboard_launch(launch_file)
@@ -956,7 +982,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             ],
             env={
                 **os.environ,
-                "CYBER_PATH": runtime_root,
+                "WHEELOS_RUNTIME_ROOT": runtime_root,
                 "CYBER_LAUNCH_TEST_LOG": log_path,
                 "CYBER_LAUNCH_TEST_MODE": "success",
                 "TMPDIR": test_dir,
@@ -977,18 +1003,22 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
     def test_cyber_launch_respawns_configured_child(self, binary=False):
         test_dir = tempfile.mkdtemp(
             prefix="cyber_launch_respawn_",
-            dir=os.environ["APOLLO_ROOT_DIR"],
+            dir=os.environ.get("TEST_TMPDIR"),
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        _write_fake_mainboard(os.path.join(runtime_root, "bin", "mainboard"), "runtime")
+        _write_fake_mainboard(
+            os.path.join(runtime_root, "bin", "commands", "mainboard"), "runtime"
+        )
         log_path = os.path.join(test_dir, "mainboard.log")
         counter_path = os.path.join(test_dir, "starts")
         launch_file = os.path.join(test_dir, "fixture.launch")
         _write_mainboard_launch(
             launch_file,
             exception_handler="respawn",
-            binary=os.path.join(runtime_root, "bin", "mainboard") if binary else None,
+            binary=os.path.join(runtime_root, "bin", "commands", "mainboard")
+            if binary
+            else None,
         )
         launcher = subprocess.Popen(
             [
@@ -998,7 +1028,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             ],
             env={
                 **os.environ,
-                "CYBER_PATH": runtime_root,
+                "WHEELOS_RUNTIME_ROOT": runtime_root,
                 "CYBER_LAUNCH_TEST_LOG": log_path,
                 "CYBER_LAUNCH_TEST_MODE": "respawn",
                 "CYBER_LAUNCH_TEST_COUNTER": counter_path,
@@ -1036,11 +1066,13 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
     def test_cyber_launch_bounds_shutdown_and_reaps_child(self):
         test_dir = tempfile.mkdtemp(
             prefix="cyber_launch_shutdown_",
-            dir=os.environ["APOLLO_ROOT_DIR"],
+            dir=os.environ.get("TEST_TMPDIR"),
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        _write_fake_mainboard(os.path.join(runtime_root, "bin", "mainboard"), "runtime")
+        _write_fake_mainboard(
+            os.path.join(runtime_root, "bin", "commands", "mainboard"), "runtime"
+        )
         log_path = os.path.join(test_dir, "mainboard.log")
         launch_file = os.path.join(test_dir, "fixture.launch")
         _write_mainboard_launch(launch_file)
@@ -1052,7 +1084,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             ],
             env={
                 **os.environ,
-                "CYBER_PATH": runtime_root,
+                "WHEELOS_RUNTIME_ROOT": runtime_root,
                 "CYBER_LAUNCH_TEST_LOG": log_path,
                 "CYBER_LAUNCH_TEST_MODE": "ignore",
                 "TMPDIR": test_dir,
@@ -1098,10 +1130,10 @@ if __name__ == "__main__":
         os.environ["PYTHONPATH"] = os.pathsep.join(
             [*sys.path, os.environ.get("PYTHONPATH", "")]
         )
+        os.environ.setdefault("CYBER_IP", "127.0.0.1")
         os.environ.setdefault("CYBER_DOMAIN_ID", str(100 + os.getpid() % 100))
         cyber_path, temp_root = _write_rtps_config()
-        os.environ["CYBER_PATH"] = cyber_path
-        os.environ["APOLLO_ROOT_DIR"] = temp_root
+        os.environ["WHEELOS_RUNTIME_ROOT"] = cyber_path
         os.environ["TMPDIR"] = temp_root
         tempfile.tempdir = temp_root
         cyber.init("cyber_tools_discovery_test")

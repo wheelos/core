@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "examples/record_play/record_play.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -28,7 +30,6 @@
 
 #include "cyber/cyber.h"
 #include "cyber/init.h"
-#include "examples/record_play/record_play.h"
 
 namespace apollo {
 namespace cyber {
@@ -36,7 +37,7 @@ namespace examples {
 namespace record_play {
 
 struct RecordPlayOptions {
-  std::string record_path = kDefaultRecordPath;
+  std::string record_path;
   std::string mode = "roundtrip";
   std::size_t max_per_channel = 64;
   std::size_t repeat = 1;
@@ -51,7 +52,8 @@ RecordPlayOptions ParseOptions(int argc, char** argv) {
     const std::string arg = argv[i];
     const auto eq = arg.find('=');
     const auto key = arg.substr(0, eq);
-    const auto value = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
+    const auto value =
+        eq == std::string::npos ? std::string() : arg.substr(eq + 1);
     if (key == "--record" && !value.empty()) {
       options.record_path = value;
     } else if (key == "--mode" && !value.empty()) {
@@ -61,8 +63,8 @@ RecordPlayOptions ParseOptions(int argc, char** argv) {
     } else if (key == "--repeat" && !value.empty()) {
       options.repeat = static_cast<std::size_t>(std::stoul(value));
     } else if (key == "--wait_for_reader" && !value.empty()) {
-      options.wait_for_reader = value != "0" && value != "false" &&
-                                value != "FALSE";
+      options.wait_for_reader =
+          value != "0" && value != "false" && value != "FALSE";
     } else if (key == "--publish_interval_ms" && !value.empty()) {
       options.publish_interval_ms = static_cast<std::size_t>(std::stoul(value));
     } else if (key == "--hold_seconds" && !value.empty()) {
@@ -107,8 +109,7 @@ std::unordered_map<std::string, ReaderPtr> CreateReaders(
     auto node =
         apollo::cyber::CreateNode(MakeNodeName("record_play_sub", channel));
     auto reader = node->CreateReader<transport::PodMessage>(
-        channel,
-        [=](const std::shared_ptr<transport::PodMessage>& msg) {
+        channel, [=](const std::shared_ptr<transport::PodMessage>& msg) {
           std::lock_guard<std::mutex> lock(*mutex);
           const auto expected_it = expected_by_channel->find(channel);
           if (expected_it == expected_by_channel->end()) {
@@ -125,8 +126,8 @@ std::unordered_map<std::string, ReaderPtr> CreateReaders(
             ++stats->mismatches;
           } else {
             ++stats->total_messages;
-            stats->total_bytes += expected.payload.size() +
-                                  sizeof(transport::PodChunkHeader);
+            stats->total_bytes +=
+                expected.payload.size() + sizeof(transport::PodChunkHeader);
           }
           ++index;
           cv->notify_one();
@@ -145,8 +146,8 @@ std::unordered_map<std::string, ReaderPtr> CreateReaders(
 
 int RunRoundTrip(const RecordPlayItems& base_items,
                  const RecordPlaySchedule& schedule) {
-  const auto channels = std::vector<std::string>{
-      kImageFront6mm, kImageFront12mm, kPointCloud64};
+  const auto channels =
+      std::vector<std::string>{kImageFront6mm, kImageFront12mm, kPointCloud64};
   auto expected_by_channel =
       std::make_shared<std::unordered_map<std::string, RecordPlayItems>>();
   for (const auto& item : schedule) {
@@ -160,9 +161,9 @@ int RunRoundTrip(const RecordPlayItems& base_items,
 
   std::vector<std::shared_ptr<Node>> reader_nodes;
   reader_nodes.reserve(channels.size());
-  std::unordered_map<std::string, ReaderPtr> readers = CreateReaders(
-      channels, expected_by_channel, &mutex, &cv, &next_index, &stats,
-      &reader_nodes);
+  std::unordered_map<std::string, ReaderPtr> readers =
+      CreateReaders(channels, expected_by_channel, &mutex, &cv, &next_index,
+                    &stats, &reader_nodes);
   if (readers.size() != channels.size()) {
     return 1;
   }
@@ -209,10 +210,11 @@ int RunRoundTrip(const RecordPlayItems& base_items,
   const double elapsed_s =
       std::chrono::duration_cast<std::chrono::duration<double>>(end - start)
           .count();
-  const double mb_s = (static_cast<double>(stats.total_bytes) / (1024.0 * 1024.0)) /
-                      std::max(0.001, elapsed_s);
-  const double msg_s = static_cast<double>(stats.total_messages) /
-                       std::max(0.001, elapsed_s);
+  const double mb_s =
+      (static_cast<double>(stats.total_bytes) / (1024.0 * 1024.0)) /
+      std::max(0.001, elapsed_s);
+  const double msg_s =
+      static_cast<double>(stats.total_messages) / std::max(0.001, elapsed_s);
 
   AINFO << "record_play roundtrip baseline: messages=" << stats.total_messages
         << " bytes=" << stats.total_bytes << " throughput_MBps=" << mb_s
@@ -226,16 +228,15 @@ int RunRoundTrip(const RecordPlayItems& base_items,
 
   std::cout << "record_play roundtrip OK: " << ChannelSummary(base_items)
             << ", replayed=" << stats.total_messages
-            << ", throughput_MBps=" << mb_s
-            << ", throughput_msgps=" << msg_s << std::endl;
+            << ", throughput_MBps=" << mb_s << ", throughput_msgps=" << msg_s
+            << std::endl;
   return (mb_s >= 1.0 && msg_s >= 1.0) ? 0 : 1;
 }
 
 int RunPublishOnly(const RecordPlaySchedule& schedule, bool wait_for_reader,
-                   std::size_t publish_interval_ms,
-                   std::size_t hold_seconds) {
-  const auto channels = std::vector<std::string>{
-      kImageFront6mm, kImageFront12mm, kPointCloud64};
+                   std::size_t publish_interval_ms, std::size_t hold_seconds) {
+  const auto channels =
+      std::vector<std::string>{kImageFront6mm, kImageFront12mm, kPointCloud64};
   std::vector<std::shared_ptr<Node>> writer_nodes;
   auto writers = CreateWriters(channels, &writer_nodes);
   if (writers.size() != channels.size()) {
@@ -265,15 +266,15 @@ int RunPublishOnly(const RecordPlaySchedule& schedule, bool wait_for_reader,
   if (hold_seconds > 0) {
     std::this_thread::sleep_for(std::chrono::seconds(hold_seconds));
   }
-  std::cout << "record_play publish only OK: " << schedule.size()
-            << " messages" << std::endl;
+  std::cout << "record_play publish only OK: " << schedule.size() << " messages"
+            << std::endl;
   return 0;
 }
 
 int RunSubscribeOnly(const RecordPlayItems& base_items,
                      const RecordPlaySchedule& schedule) {
-  const auto channels = std::vector<std::string>{
-      kImageFront6mm, kImageFront12mm, kPointCloud64};
+  const auto channels =
+      std::vector<std::string>{kImageFront6mm, kImageFront12mm, kPointCloud64};
   auto expected_by_channel =
       std::make_shared<std::unordered_map<std::string, RecordPlayItems>>();
   for (const auto& item : schedule) {
@@ -289,9 +290,8 @@ int RunSubscribeOnly(const RecordPlayItems& base_items,
     auto node =
         apollo::cyber::CreateNode(MakeNodeName("record_play_sub", channel));
     auto reader = node->CreateReader<transport::PodMessage>(
-        channel,
-        [&mutex, &cv, &next_index, &stats, expected_by_channel, channel](
-            const std::shared_ptr<transport::PodMessage>& msg) {
+        channel, [&mutex, &cv, &next_index, &stats, expected_by_channel,
+                  channel](const std::shared_ptr<transport::PodMessage>& msg) {
           std::lock_guard<std::mutex> lock(mutex);
           const auto expected_it = expected_by_channel->find(channel);
           if (expected_it == expected_by_channel->end()) {
@@ -308,8 +308,8 @@ int RunSubscribeOnly(const RecordPlayItems& base_items,
             ++stats.mismatches;
           } else {
             ++stats.total_messages;
-            stats.total_bytes += expected.payload.size() +
-                                 sizeof(transport::PodChunkHeader);
+            stats.total_bytes +=
+                expected.payload.size() + sizeof(transport::PodChunkHeader);
           }
           ++index;
           cv.notify_one();
@@ -357,9 +357,14 @@ int RunSubscribeOnly(const RecordPlayItems& base_items,
 }  // namespace apollo
 
 int main(int argc, char** argv) {
+  const auto options =
+      apollo::cyber::examples::record_play::ParseOptions(argc, argv);
+  if (options.record_path.empty()) {
+    std::cerr << "usage: record_play_example --record=<record> [options]"
+              << std::endl;
+    return 1;
+  }
   apollo::cyber::Init(argv[0]);
-  const auto options = apollo::cyber::examples::record_play::ParseOptions(
-      argc, argv);
 
   apollo::cyber::examples::record_play::RecordPlayItems items;
   if (!apollo::cyber::examples::record_play::LoadRecordPlayItems(
@@ -378,11 +383,9 @@ int main(int argc, char** argv) {
         options.hold_seconds);
   } else if (options.mode == "subscribe") {
     ret =
-        apollo::cyber::examples::record_play::RunSubscribeOnly(items,
-                                                                schedule);
+        apollo::cyber::examples::record_play::RunSubscribeOnly(items, schedule);
   } else {
-    ret = apollo::cyber::examples::record_play::RunRoundTrip(items,
-                                                              schedule);
+    ret = apollo::cyber::examples::record_play::RunRoundTrip(items, schedule);
   }
 
   apollo::cyber::Clear();

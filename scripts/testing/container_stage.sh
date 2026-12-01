@@ -40,7 +40,7 @@ case "$1" in
     bazel test --config=ci //tests:unit --build_event_json_file=/results/bazel-events.json
     ;;
   integration)
-    bazel build --config=ci //cyber //:wheelos_core
+    bazel build --config=ci //cyber //:core_deb
     bazel test --config=ci //tests:integration //tests:performance_regression \
       --nocache_test_results \
       --build_event_json_file=/results/bazel-events.json
@@ -50,6 +50,7 @@ case "$1" in
       --build_event_json_file=/results/bazel-events.json
     ;;
   package)
+    bazel test --config=ci //examples:runtime_delivery_test --nocache_test_results
     publish_args=()
     if [ "${PUBLISH_RELEASE:-false}" = true ]; then
       publish_args+=(--publish)
@@ -73,7 +74,9 @@ case "$1" in
     ;;
   perf)
     bash scripts/release/run_release_acceptance.sh --stage perf --outdir /results/acceptance
-    source scripts/env/runtime.bash
+    bazel build --config=ci //:core
+    # shellcheck source=/dev/null
+    source "$(bazel cquery --config=ci //:core --output=files)/bin/setup.bash"
     python3 - /results/long-run-timing.json \
       bazel-bin/tests/perf_test/benchmark_monitor \
       --output_json=/results/long-run.json \

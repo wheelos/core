@@ -31,5 +31,6 @@ RUN case "${TARGETARCH}" in arm64) arch=arm64 ;; *) arch=x86_64 ;; esac && \
     "https://releases.bazel.build/${BAZEL_VERSION}/release/bazel-${BAZEL_VERSION}-linux-${arch}" \
     -o /usr/local/bin/bazel && chmod +x /usr/local/bin/bazel
 RUN PYTHONUSERBASE=/opt/python-userbase python3 -m pip install --user --no-cache-dir protobuf==7.36.2
+RUN printf '\n# Auto-load the last activated WheelOS Core runtime in interactive shells.\nif [ -f /workspace/scripts/env/container_bashrc.sh ]; then\n  . /workspace/scripts/env/container_bashrc.sh\nfi\n' >> /etc/bash.bashrc
 USER tester
 WORKDIR /workspace

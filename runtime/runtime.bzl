@@ -121,17 +121,30 @@ def _libraries(targets):
         if info.default_runfiles:
             files += info.default_runfiles.files.to_list()
         for file in files:
-            if ".so" in file.basename or file.basename.endswith(".dylib"):
+            if file.basename.startswith("lib") and (".so" in file.basename or file.basename.endswith(".dylib")):
                 libraries.append(file)
     return depset(libraries)
 
 def _module_impl(ctx):
-    name = ctx.attr.module_name
+    name = ctx.label.name
     _module_name(name)
     entries = _mapped_files(ctx.attr.files)
+    for targets, prefix in [
+        (ctx.attr.confs, "conf/%s/" % name),
+        (ctx.attr.dags, "dag/%s/" % name),
+        (ctx.attr.launches, "launch/%s/" % name),
+    ]:
+        for target in targets:
+            for file in target[DefaultInfo].files.to_list():
+                if file.is_directory:
+                    fail("runtime directory input must use files mapping: " + str(target.label))
+                entries.append((file, prefix + file.basename))
     executables = []
     for target in ctx.attr.components:
-        for file in target[DefaultInfo].files.to_list():
+        files = target[DefaultInfo].files.to_list()
+        if not files:
+            fail("runtime component target produced no files: " + str(target.label))
+        for file in files:
             entries.append((file, "lib/components/%s/%s" % (name, file.basename)))
         entries += _runfiles(target, "share/" + name + "/runfiles", ctx.workspace_name, ctx.file._empty_file)
     for target in ctx.attr.executables:
@@ -147,9 +160,6 @@ def _module_impl(ctx):
         if info.module_name != name:
             fail("runtime resources belong to %s, not %s" % (info.module_name, name))
         entries += info.entries
-    for target in ctx.attr.dependency_metadata:
-        for file in target[DefaultInfo].files.to_list():
-            entries.append((file, "share/%s/dependencies/%s" % (name, file.basename)))
     for _, destination in entries:
         _owned(name, destination)
     libraries = _libraries(ctx.attr.components + ctx.attr.executables)
@@ -161,12 +171,13 @@ def _module_impl(ctx):
 runtime_module = rule(
     implementation = _module_impl,
     attrs = {
-        "module_name": attr.string(mandatory = True),
         "components": attr.label_list(allow_files = True),
         "executables": attr.label_list(),
+        "confs": attr.label_list(allow_files = True),
+        "dags": attr.label_list(allow_files = True),
+        "launches": attr.label_list(allow_files = True),
         "files": attr.label_keyed_string_dict(allow_files = True),
         "resources": attr.label_list(providers = [RuntimeResourcesInfo]),
-        "dependency_metadata": attr.label_list(allow_files = True),
         "_empty_file": attr.label(default = Label("//runtime:empty"), allow_single_file = True),
     },
 )
@@ -273,16 +284,6 @@ def _layout_impl(ctx):
         entries += _runfiles(target, "python", ctx.workspace_name, ctx.file._empty_file)
         if PyInfo in target:
             python_imports += target[PyInfo].imports.to_list()
-
-        # Also provide the public wheel spelling without requiring a wheel build.
-        for file in target[DefaultInfo].default_runfiles.files.to_list():
-            path = file.short_path
-            if "/cyber_py3/" in path:
-                entries.append((file, "python/pycyber/" + path.split("/cyber_py3/")[1]))
-            elif "/python/internal/" in path and file.basename.endswith(".so"):
-                entries.append((file, "python/pycyber/internal/" + file.basename))
-            elif "/cyber/proto/" in "/" + path and file.basename.endswith("_pb2.py"):
-                entries.append((file, "python/pycyber/proto/" + file.basename))
         libraries.append(_libraries([target]))
     libraries.append(_libraries(tool_targets))
     library_files = depset(transitive = libraries).to_list()
@@ -388,7 +389,7 @@ def _package_impl(ctx):
         DefaultInfo(files = depset([executable_tree, data_tree])),
     ]
 
-runtime_package = rule(
+runtime_package_files = rule(
     implementation = _package_impl,
     attrs = {
         "runtime": attr.label(mandatory = True, providers = [RuntimeLayoutInfo]),

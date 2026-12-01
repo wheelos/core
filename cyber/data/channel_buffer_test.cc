@@ -77,6 +77,23 @@ TEST(ChannelBufferTest, FirstFetchAndOverflowBothSkipToLatest) {
   EXPECT_FALSE(buffer->Fetch(&index, message));
 }
 
+TEST(ChannelBufferTest, FirstFetchDeliversFromHeadWhenSkipInitialDisabled) {
+  auto buffer = std::make_shared<ChannelBuffer<int>>(
+      channel0, new CacheBuffer<std::shared_ptr<int>>(3));
+  buffer->Buffer()->set_skip_initial_to_latest(false);
+  for (int value = 1; value <= 3; ++value) {
+    buffer->Buffer()->Fill(std::make_shared<int>(value));
+  }
+  uint64_t index = 0;
+  std::shared_ptr<int> message;
+  for (int expected = 1; expected <= 3; ++expected) {
+    ASSERT_TRUE(buffer->Fetch(&index, message));
+    EXPECT_EQ(*message, expected);
+    ++index;
+  }
+  EXPECT_FALSE(buffer->Fetch(&index, message));
+}
+
 TEST(ChannelBufferTest, Latest) {
   auto cache_buffer = new CacheBuffer<std::shared_ptr<int>>(10);
   auto buffer = std::make_shared<ChannelBuffer<int>>(channel0, cache_buffer);

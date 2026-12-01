@@ -141,9 +141,10 @@ class HarnessTest(unittest.TestCase):
         candidate.work = self.root
         candidate.resources = resources
         candidate.env = {"KEEP": "value"}
+        candidate.wheel_only = False
         env = candidate.mode_environment("SHM")
         self.assertEqual("value", env["KEEP"])
-        copied = Path(env["CYBER_PATH"]) / "conf/cyber.pb.conf"
+        copied = Path(env["WHEELOS_CONFIG_ROOT"]) / "conf/cyber.pb.conf"
         self.assertIn("diff_proc: SHM", copied.read_text())
         self.assertIn("diff_proc: ICEORYX", config.read_text())
         config.write_text("transport_conf {}\n")
@@ -166,14 +167,16 @@ class HarnessTest(unittest.TestCase):
             candidate = harness.Harness(self.root, fixtures, self.root / "results")
         for key in ("APOLLO_ROOT_DIR", "WHEELOS_CONFIG_ROOT", "WHEELOS_ASSET_ROOT"):
             self.assertNotIn(key, candidate.env)
-        native = candidate.work / "native/opt/wheelos_core"
+        native = candidate.work / "native/opt/wheelos/core"
         (native / "bin").mkdir(parents=True)
-        (native / "setup.bash").touch()
+        (native / "bin/setup.bash").touch()
+        (candidate.work / "native/etc/profile.d").mkdir(parents=True)
+        (candidate.work / "native/etc/profile.d/wheelos-core.sh").touch()
         for tool in ("mainboard", "cyber_recorder"):
             (native / "bin" / tool).touch()
         sourced_env = {
             **candidate.env,
-            "CYBER_PATH": str(native / "resources/cyber"),
+            "CYBER_PATH": str(native),
         }
         source_result = mock.Mock(
             stdout=b"\0".join(

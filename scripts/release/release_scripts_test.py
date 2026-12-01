@@ -30,7 +30,7 @@ class ReleaseScriptsTest(unittest.TestCase):
             encoding="utf-8",
         )
         (self.repo / "BUILD").write_text(
-            'pkg_deb(\n    name = "wheelos_core",\n    version = "1.0.5",\n)\n',
+            'pkg_deb(\n    name = "core_deb",\n    version = "1.0.5",\n)\n',
             encoding="utf-8",
         )
         checker = self.repo / "scripts" / "release" / "check_release_version.py"
@@ -64,33 +64,6 @@ fi
 
     def _script(self, name):
         return Path(__file__).resolve().with_name(name)
-
-    def test_installed_setup_defaults_root_and_preserves_explicit_root(self):
-        prefix = self.work / "installed core"
-        (prefix / "bin").mkdir(parents=True)
-        setup = prefix / "setup.bash"
-        shutil.copyfile(
-            Path(__file__).resolve().parents[1] / "runtime/setup.bash", setup
-        )
-        for configured in ("", str(self.work / "application")):
-            with self.subTest(root=configured):
-                result = subprocess.run(
-                    [
-                        "/bin/bash",
-                        "-c",
-                        'source "$1"; printf "%s" "$APOLLO_ROOT_DIR"',
-                        "bash",
-                        str(setup),
-                    ],
-                    env=self._env(
-                        APOLLO_ROOT_DIR=configured,
-                        GLOG_log_dir=str(self.work / "logs"),
-                    ),
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(configured or str(prefix), result.stdout)
 
     def _write_executable(self, name, contents):
         path = self.fake_bin / name
@@ -148,24 +121,25 @@ esac
             """#!/bin/bash
 if [ "$1" = "-f" ]; then
   case "$3" in
-    Package) echo "${MOCK_DEB_PACKAGE:-wheelos_core}";;
+    Package) echo "${MOCK_DEB_PACKAGE:-wheelos-core}";;
     Version) echo "${MOCK_DEB_VERSION:-1.0.5}";;
     *) exit 1;;
   esac
   exit 0
 fi
 dest="$3"
-root="$dest/opt/wheelos_core"
-mkdir -p "$root/bin"
-cat > "$root/setup.bash" <<'EOF'
-export PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bin:$PATH"
+root="$dest/opt/wheelos/core"
+mkdir -p "$root/bin/commands" "$dest/etc/profile.d"
+: > "$dest/etc/profile.d/wheelos-core.sh"
+cat > "$root/bin/setup.bash" <<'EOF'
+export PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/commands:$PATH"
 EOF
 for tool in mainboard cyber_recorder cyber_monitor cyber_launch; do
-  cat > "$root/bin/$tool" <<'EOF'
+  cat > "$root/bin/commands/$tool" <<'EOF'
 #!/bin/bash
 exit 0
 EOF
-  chmod +x "$root/bin/$tool"
+  chmod +x "$root/bin/commands/$tool"
 done
 """,
         )
@@ -299,10 +273,10 @@ done
         )
 
     def test_artifact_builder_validates_and_copies_ci_deb(self):
-        deb = self.repo / "bazel-bin" / "wheelos_core_1.0.5_amd64.deb"
+        deb = self.repo / "bazel-bin" / "wheelos-core_1.0.5_amd64.deb"
         deb.parent.mkdir(parents=True)
         deb.write_text("ci package", encoding="utf-8")
-        self._install_fake_bazel("bazel-bin/wheelos_core_1.0.5_amd64.deb\n")
+        self._install_fake_bazel("bazel-bin/wheelos-core_1.0.5_amd64.deb\n")
         self._install_fake_dpkg()
         self._write_executable(
             "bash",
@@ -366,7 +340,7 @@ exit 0
         self.assertNotEqual(0, wrong_wheel.returncode)
         self.assertIn("PYCYBER_VERSION", wrong_wheel.stderr)
         (self.repo / "BUILD").write_text(
-            'pkg_deb(\n    name = "wheelos_core",\n    version = "1.0.4",\n)\n',
+            'pkg_deb(\n    name = "core_deb",\n    version = "1.0.4",\n)\n',
             encoding="utf-8",
         )
         drift = verify()
@@ -374,10 +348,10 @@ exit 0
         self.assertIn("Debian package version", drift.stderr)
 
     def test_artifact_builder_rejects_wrong_deb_before_copy(self):
-        deb = self.repo / "bazel-bin" / "wheelos_core_1.0.4_amd64.deb"
+        deb = self.repo / "bazel-bin" / "wheelos-core_1.0.4_amd64.deb"
         deb.parent.mkdir(parents=True)
         deb.write_text("old package", encoding="utf-8")
-        self._install_fake_bazel("bazel-bin/wheelos_core_1.0.4_amd64.deb\n")
+        self._install_fake_bazel("bazel-bin/wheelos-core_1.0.4_amd64.deb\n")
         self._install_fake_dpkg()
         outdir = self.repo / "release"
         result = subprocess.run(
@@ -399,10 +373,10 @@ exit 0
         self.assertEqual([], list((outdir / "core").iterdir()))
 
     def test_artifact_builder_rejects_renamed_old_deb(self):
-        deb = self.repo / "bazel-bin" / "wheelos_core_1.0.5_amd64.deb"
+        deb = self.repo / "bazel-bin" / "wheelos-core_1.0.5_amd64.deb"
         deb.parent.mkdir(parents=True)
         deb.write_text("old package renamed", encoding="utf-8")
-        self._install_fake_bazel("bazel-bin/wheelos_core_1.0.5_amd64.deb\n")
+        self._install_fake_bazel("bazel-bin/wheelos-core_1.0.5_amd64.deb\n")
         self._install_fake_dpkg()
         outdir = self.repo / "release"
         result = subprocess.run(

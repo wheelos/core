@@ -329,11 +329,11 @@ run_part1_packaging() {
   rm -rf "$test_sysroot"
   mkdir -p "$test_sysroot"
   dpkg-deb -x "$deb_file" "$test_sysroot"
-  if [ -f "$test_sysroot/opt/wheelos_core/setup.bash" ] &&
-     [ -x "$test_sysroot/opt/wheelos_core/bin/mainboard" ] &&
-     [ -x "$test_sysroot/opt/wheelos_core/bin/cyber_recorder" ] &&
-     [ -x "$test_sysroot/opt/wheelos_core/bin/cyber_monitor" ] &&
-     [ -x "$test_sysroot/opt/wheelos_core/bin/cyber_launch" ]; then
+  if [ -f "$test_sysroot/opt/wheelos/core/bin/setup.bash" ] &&
+     [ -x "$test_sysroot/opt/wheelos/core/bin/commands/mainboard" ] &&
+     [ -x "$test_sysroot/opt/wheelos/core/bin/commands/cyber_recorder" ] &&
+     [ -x "$test_sysroot/opt/wheelos/core/bin/commands/cyber_monitor" ] &&
+     [ -x "$test_sysroot/opt/wheelos/core/bin/commands/cyber_launch" ]; then
     record_result "Part 1" "Native Package Install" \
       "dpkg-deb extraction & setup.bash" "PASS" "Binaries and setup.bash validated"
   else

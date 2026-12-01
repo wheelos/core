@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "examples/record_play/record_play_tool.h"
+
 #include <iostream>
 #include <string>
 
 #include "cyber/cyber.h"
-#include "examples/record_play/record_play_tool.h"
 
 namespace apollo {
 namespace cyber {
@@ -25,7 +26,7 @@ namespace record_play {
 
 struct RecordPlayToolOptions {
   std::string mode = "convert";
-  std::string source = kDefaultRecordPath;
+  std::string source;
   std::string output = "record_play_pod.record";
   std::string manifest = "record_play_pod.manifest.tsv";
   std::string dump_dir;
@@ -38,7 +39,8 @@ RecordPlayToolOptions ParseOptions(int argc, char** argv) {
     const std::string arg = argv[i];
     const auto eq = arg.find('=');
     const auto key = arg.substr(0, eq);
-    const auto value = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
+    const auto value =
+        eq == std::string::npos ? std::string() : arg.substr(eq + 1);
     if (key == "--mode" && !value.empty()) {
       options.mode = value;
     } else if (key == "--source" && !value.empty()) {
@@ -87,8 +89,8 @@ int RunMixedConvert(const RecordPlayToolOptions& options) {
 }
 
 int RunBenchmark(const RecordPlayToolOptions& options) {
-  const auto protobuf_stats = BenchmarkFullProtobufRecord(
-      options.source, options.max_per_channel);
+  const auto protobuf_stats =
+      BenchmarkFullProtobufRecord(options.source, options.max_per_channel);
   if (protobuf_stats.messages == 0 || protobuf_stats.failed_messages != 0) {
     std::cerr << "protobuf benchmark failed" << std::endl;
     return 1;
@@ -111,10 +113,11 @@ int RunBenchmark(const RecordPlayToolOptions& options) {
   std::cout << "protobuf parse (all channels): "
             << protobuf_stats.throughput_mb_s << " MB/s, "
             << protobuf_stats.throughput_msg_s << " msg/s\n";
-  std::cout << "mixed read/borrow: " << mixed_stats.throughput_mb_s
-            << " MB/s, " << mixed_stats.throughput_msg_s << " msg/s\n";
-  std::cout << "speedup_mb=" << (mixed_stats.throughput_mb_s /
-                                 std::max(0.001, protobuf_stats.throughput_mb_s))
+  std::cout << "mixed read/borrow: " << mixed_stats.throughput_mb_s << " MB/s, "
+            << mixed_stats.throughput_msg_s << " msg/s\n";
+  std::cout << "speedup_mb="
+            << (mixed_stats.throughput_mb_s /
+                std::max(0.001, protobuf_stats.throughput_mb_s))
             << " speedup_msg="
             << (mixed_stats.throughput_msg_s /
                 std::max(0.001, protobuf_stats.throughput_msg_s))
@@ -127,8 +130,7 @@ int RunBenchmark(const RecordPlayToolOptions& options) {
   std::cout << "mixed_total\tmessages=" << mixed_stats.messages
             << "\tbytes=" << mixed_stats.bytes
             << "\tMBps=" << mixed_stats.throughput_mb_s
-            << "\tmsgps=" << mixed_stats.throughput_msg_s
-            << "\tspeedup_MBps="
+            << "\tmsgps=" << mixed_stats.throughput_msg_s << "\tspeedup_MBps="
             << (mixed_stats.throughput_mb_s /
                 std::max(0.001, protobuf_stats.throughput_mb_s))
             << "\tspeedup_msgps="
@@ -150,8 +152,7 @@ int RunProtobufBenchmark(const RecordPlayToolOptions& options) {
   const auto stats =
       BenchmarkFullProtobufRecord(options.source, options.max_per_channel);
   std::cout << "protobuf_total\tmessages=" << stats.messages
-            << "\tbytes=" << stats.bytes
-            << "\tMBps=" << stats.throughput_mb_s
+            << "\tbytes=" << stats.bytes << "\tMBps=" << stats.throughput_mb_s
             << "\tmsgps=" << stats.throughput_msg_s
             << "\tread_s=" << stats.read_seconds
             << "\tprocess_s=" << stats.process_seconds
@@ -163,8 +164,7 @@ int RunMixedBenchmark(const RecordPlayToolOptions& options) {
   const auto stats =
       BenchmarkMixedRecord(options.source, options.max_per_channel);
   std::cout << "mixed_total\tmessages=" << stats.messages
-            << "\tbytes=" << stats.bytes
-            << "\tMBps=" << stats.throughput_mb_s
+            << "\tbytes=" << stats.bytes << "\tMBps=" << stats.throughput_mb_s
             << "\tmsgps=" << stats.throughput_msg_s
             << "\tread_s=" << stats.read_seconds
             << "\tprocess_s=" << stats.process_seconds
@@ -184,9 +184,14 @@ int RunDump(const RecordPlayToolOptions& options) {
 }  // namespace apollo
 
 int main(int argc, char** argv) {
-  apollo::cyber::Init(argv[0]);
   const auto options =
       apollo::cyber::examples::record_play::ParseOptions(argc, argv);
+  if (options.source.empty()) {
+    std::cerr << "usage: record_play_tool_example --source=<record> [options]"
+              << std::endl;
+    return 1;
+  }
+  apollo::cyber::Init(argv[0]);
 
   int ret = 0;
   if (options.mode == "convert") {

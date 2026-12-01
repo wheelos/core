@@ -21,9 +21,10 @@ A service exposes a callable API, and a client sends a request and receives a re
 ## Python example flow
 
 ```bash
-source scripts/env/runtime.bash
-python cyber/python/cyber_py3/examples/service.py
-python cyber/python/cyber_py3/examples/client.py
+use-runtime //examples:runtime
+example service
+# In a second container terminal (active runtime loads automatically):
+example client
 ```
 
 If you are running from a Bazel-built environment, use the repository entry points or the target-specific Bazel flow for your build.

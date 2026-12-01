@@ -1,19 +1,22 @@
 # Python Quick Start
 
-This guide focuses on using Cyber RT from Python.
+This guide covers both standalone `pip install pycyber` usage and running the
+repository Python examples inside a unified Core runtime.
 
-## Repository references
+## Option 1: Standalone `pip install pycyber`
 
-- `cyber/python/README.md`
-- `cyber/python/cyber_py3/examples/*.py`
-- `packaging/pycyber/README.md`
+Install the `pycyber` wheel (or build from `packaging/pycyber`):
 
-## Minimal example
+```bash
+python3 -m pip install pycyber
+```
+
+Save the following as `my_demo.py`:
 
 ```python
 #!/usr/bin/env python3
 
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber
 
 
 def main() -> None:
@@ -29,17 +32,23 @@ if __name__ == "__main__":
     main()
 ```
 
-## Build and run
+Run directly with Python; `pycyber` uses its bundled default `conf/cyber.pb.conf`
+automatically when `WHEELOS_RUNTIME_ROOT` is not overridden:
 
 ```bash
-source scripts/env/runtime.bash
-bazel build //path/to:my_demo
-bazel run //path/to:my_demo
+python3 my_demo.py
 ```
 
-## Python examples in this repo
+## Option 2: Unified runtime and repository examples
 
-The repository includes examples for:
+Inside the Core Ubuntu container, activate the CPU example runtime once:
+
+```bash
+use-runtime //examples:runtime
+example time
+```
+
+The repository includes examples under `cyber/python/cyber_py3/examples` for:
 
 - talker
 - listener
@@ -50,20 +59,25 @@ The repository includes examples for:
 - timer
 - time
 
-Examples directory:
-
-- `cyber/python/cyber_py3/examples`
-
-## Example commands
+## Example commands (across container terminals)
 
 ```bash
-python cyber/python/cyber_py3/examples/talker.py
-python cyber/python/cyber_py3/examples/listener.py
-python cyber/python/cyber_py3/examples/service.py
-python cyber/python/cyber_py3/examples/client.py
-python cyber/python/cyber_py3/examples/parameter.py
-python cyber/python/cyber_py3/examples/record.py
+example listener
+example talker
+example service
+example client
+example parameter
 ```
+
+Legacy `from cyber.python.cyber_py3 import cyber` imports remain supported via
+a compatibility shim during migration.
+
+## Repository references
+
+- `cyber/python/README.md`
+- `cyber/python/pycyber/`
+- `cyber/python/cyber_py3/examples/*.py`
+- `packaging/pycyber/README.md`
 
 ## Best practices
 

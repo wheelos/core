@@ -5,36 +5,38 @@
 Load the runtime environment before running the native tools:
 
 ```bash
-source /opt/wheelos_core/setup.bash
+source /opt/wheelos/core/bin/setup.bash
 ```
 
-If you are running from a source checkout instead of the installed bundle, use:
+If you are running from a source checkout inside the Core container instead of
+the installed bundle, activate a runtime once:
 
 ```bash
-source scripts/env/runtime.bash
+use-runtime //examples:runtime
 ```
 
 ## Bazel build dependencies are missing
 
-Install the repository build dependencies:
-
-```bash
-sudo bash scripts/deploy/build.sh
-```
+For source builds, enter the Core Ubuntu container as described in
+[source build and run](../guides/source-build-and-run.md). If a tool is
+missing inside the container, check the container image and build output
+before changing host dependencies.
 
 ## Example build fails
 
 Build the specific example first:
 
 ```bash
-bazel build //examples/common_component_example/...
+bazel build --config=ci //examples:runtime
 ```
 
 ## The component does not start or cannot find the shared library
 
-The example DAG references the built shared library under `bazel-bin`. Confirm that you have built the target and that the DAG still points to the expected output path.
-
-For the repository example, the shared library path is declared in `examples/common_component_example/common.dag` and matches the Bazel output layout used by the example build.
+The DAG loads the library from the selected runtime's
+`lib/components/<module>/` directory (for example,
+`lib/components/common_component_example/`). Confirm that the example product
+is active (`use-runtime //examples:runtime` or `source .../bin/setup.bash`), or
+qualify duplicate filenames in the DAG as `<module>/<libname>.so`.
 
 ## Logger output is missing
 

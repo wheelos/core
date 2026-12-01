@@ -1,14 +1,20 @@
-# pycyber example
+# pycyber
 
-This example shows the supported Python import and Bazel target for a
-`pycyber` application.
+`pycyber` provides the WheelOS Cyber RT Python bindings for both `pip install`
+and Bazel consumers.
+
+## Install via pip
+
+```bash
+python3 -m pip install pycyber
+```
 
 Save the following as `my_demo.py`:
 
 ```python
 #!/usr/bin/env python3
 
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber
 
 
 def main() -> None:
@@ -24,7 +30,16 @@ if __name__ == "__main__":
     main()
 ```
 
-Add this target to the nearest `BUILD` file:
+Run directly with Python; the wheel resolves its bundled default configuration
+automatically when `WHEELOS_RUNTIME_ROOT` is not overridden:
+
+```bash
+python3 my_demo.py
+```
+
+## Consume from Bazel
+
+Depend on `@wheelos_core//cyber/python/pycyber:cyber`:
 
 ```python
 load("@rules_python//python:defs.bzl", "py_binary")
@@ -32,24 +47,10 @@ load("@rules_python//python:defs.bzl", "py_binary")
 py_binary(
     name = "my_demo",
     srcs = ["my_demo.py"],
-    deps = [
-        "//cyber/python/cyber_py3:cyber",
-    ],
+    deps = ["@wheelos_core//cyber/python/pycyber:cyber"],
 )
 ```
 
-Build and run the demo:
-
-```bash
-bazel build //path/to:my_demo
-./bazel-bin/path/to/my_demo
-```
-
-Or:
-
-```bash
-bazel run //path/to:my_demo
-```
-
-See `cyber/python/cyber_py3/examples/` for complete publisher, subscriber,
-service, timer, and record examples.
+Legacy `from cyber.python.cyber_py3 import cyber` imports remain supported via a
+compatibility shim during migration. See `cyber/python/cyber_py3/examples/` for
+publisher, subscriber, service, timer, and record examples.

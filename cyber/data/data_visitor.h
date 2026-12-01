@@ -190,8 +190,10 @@ class DataVisitor<M0, NullType, NullType, NullType> : public DataVisitorBase {
 
   DataVisitor(uint64_t channel_id, uint32_t queue_size,
               const std::string& consumer = "",
-              const std::shared_ptr<metrics::Endpoint>& metric = nullptr)
+              const std::shared_ptr<metrics::Endpoint>& metric = nullptr,
+              bool skip_initial_to_latest = true)
       : buffer_(channel_id, new BufferType<M0>(queue_size)) {
+    buffer_.Buffer()->set_skip_initial_to_latest(skip_initial_to_latest);
     if (metric) {
       buffer_.Buffer()->AttachMetrics(metric);
     } else {

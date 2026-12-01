@@ -14,13 +14,11 @@ Use this path when you want an installed runtime and want to work from the packa
 
 - [Package installation and run](package-installation.md)
 
-## Common setup
+## Build setup
 
-Both flows start with the repository build dependencies:
-
-```bash
-sudo bash scripts/deploy/build.sh
-```
+Source builds use the Core Ubuntu container described in
+[source build and run](source-build-and-run.md). Running an already-built
+runtime package does not require the source build toolchain.
 
 ## Decision guide
 

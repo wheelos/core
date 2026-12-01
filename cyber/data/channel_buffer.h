@@ -62,8 +62,13 @@ bool ChannelBuffer<T>::Fetch(uint64_t* index,
   }
 
   if (*index == 0) {
-    *index = buffer_->Tail();
-    buffer_->RecordFetch(*index, 0, metrics::DropReason::InitialSkipToLatest);
+    if (buffer_->skip_initial_to_latest()) {
+      *index = buffer_->Tail();
+      buffer_->RecordFetch(*index);
+    } else {
+      *index = buffer_->Head();
+      buffer_->RecordFetch(*index);
+    }
   } else if (*index == buffer_->Tail() + 1) {
     return false;
   } else if (*index < buffer_->Head()) {
@@ -76,7 +81,7 @@ bool ChannelBuffer<T>::Fetch(uint64_t* index,
     buffer_->RecordFetch(*index, skipped,
                          metrics::DropReason::OverflowSkipToLatest);
   } else {
-    buffer_->RecordFetch(*index, 0, metrics::DropReason::OverflowSkipToLatest);
+    buffer_->RecordFetch(*index);
   }
   m = buffer_->at(*index);
   return true;

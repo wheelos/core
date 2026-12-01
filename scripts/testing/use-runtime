@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ACTIVE_FILE="${WHEELOS_ACTIVE_RUNTIME_FILE:-${HOME}/.wheelos/active_runtime}"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  use-runtime <bazel-target | runtime-dir> [-- bazel-args...]
+  use-runtime --show
+  use-runtime --clear
+
+Examples:
+  use-runtime //examples/timer_component_example:runtime
+  use-runtime //examples:runtime
+  use-runtime /tmp/hello-runtime
+EOF
+}
+
+if [[ "$#" -lt 1 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+if [[ "$1" == "--show" ]]; then
+  if [[ -f "${ACTIVE_FILE}" ]]; then
+    cat "${ACTIVE_FILE}"
+  else
+    echo "No active runtime selected." >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+if [[ "$1" == "--clear" ]]; then
+  rm -f "${ACTIVE_FILE}"
+  echo "Cleared active runtime."
+  exit 0
+fi
+
+TARGET="$1"
+shift
+BAZEL_ARGS=()
+if [[ "${1:-}" == "--" ]]; then
+  shift
+  BAZEL_ARGS=("$@")
+fi
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+WORKSPACE_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd -P)"
+
+if [[ -d "${TARGET}" && -f "${TARGET}/bin/setup.bash" ]]; then
+  RUNTIME_DIR="$(cd -- "${TARGET}" && pwd -P)"
+else
+  BAZEL_CMD="bazel"
+  if [[ -x "${SCRIPT_DIR}/bazel" ]]; then
+    BAZEL_CMD="${SCRIPT_DIR}/bazel"
+  fi
+  (
+    cd -- "${WORKSPACE_ROOT}"
+    "${BAZEL_CMD}" build --config=ci "${BAZEL_ARGS[@]}" "${TARGET}"
+  )
+  RUNTIME_REL="$(
+    cd -- "${WORKSPACE_ROOT}"
+    "${BAZEL_CMD}" cquery --config=ci "${BAZEL_ARGS[@]}" "${TARGET}" --output=files
+  )"
+  if [[ -z "${RUNTIME_REL}" || "${RUNTIME_REL}" == *$'\n'* ]]; then
+    echo "Target did not produce a single runtime directory: ${TARGET}" >&2
+    exit 1
+  fi
+  if [[ "${RUNTIME_REL}" == /* ]]; then
+    RUNTIME_CANDIDATE="${RUNTIME_REL}"
+  else
+    RUNTIME_CANDIDATE="${WORKSPACE_ROOT}/${RUNTIME_REL}"
+  fi
+  if [[ ! -f "${RUNTIME_CANDIDATE}/bin/setup.bash" ]]; then
+    echo "Target did not produce a runtime tree with bin/setup.bash: ${TARGET}" >&2
+    exit 1
+  fi
+  RUNTIME_DIR="$(cd -- "${RUNTIME_CANDIDATE}" && pwd -P)"
+fi
+
+mkdir -p "$(dirname "${ACTIVE_FILE}")"
+printf '%s\n' "${RUNTIME_DIR}" > "${ACTIVE_FILE}"
+echo "Active runtime set to: ${RUNTIME_DIR}"
+echo "Future container shells will load it automatically; in a non-hooked shell run:"
+echo "  source \"${RUNTIME_DIR}/bin/setup.bash\""

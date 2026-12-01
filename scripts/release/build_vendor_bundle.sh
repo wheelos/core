@@ -34,7 +34,7 @@ REPO_ROOT=$(git rev-parse --show-toplevel)
 cd "$REPO_ROOT"
 
 mkdir -p "$OUTDIR"
-rm -rf "$OUTDIR"/*
+rm -rf "${OUTDIR:?}"/*
 
 if [ "$SKIP_BUILD" = false ]; then
   echo "Refreshing the Bazel lockfile before vendoring..."
@@ -52,7 +52,7 @@ if [ "$SKIP_BUILD" = false ]; then
     --distdir="$DISTDIR" \
     --lockfile_mode=update \
     --vendor_dir="$VENDOR_DIR" \
-    //:wheelos_core
+    //:core_deb
 
   echo "Validating the vendor-mode Bazel configuration..."
   bazel build \
@@ -61,7 +61,7 @@ if [ "$SKIP_BUILD" = false ]; then
     --distdir="$DISTDIR" \
     --lockfile_mode=error \
     --vendor_dir="$VENDOR_DIR" \
-    //:wheelos_core
+    //:core_deb
 fi
 
 if [ ! -f "$REPO_ROOT/MODULE.bazel.lock" ]; then

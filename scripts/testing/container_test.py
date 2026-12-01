@@ -451,14 +451,19 @@ def parse_args(argv=None):
     parser.add_argument(
         "--cache-dir",
         type=Path,
-        default=Path.home() / ".cache/wheelos-core-testing",
+        default=None,
     )
     parser.add_argument("--repository-cache", type=Path)
     parser.add_argument("--target", help="Single Bazel target for a diagnostic rerun")
     parser.add_argument("--disk-cache", type=Path)
     parser.add_argument("--distdir", type=Path)
-    parser.add_argument("--build-image", default="wheelos-core-test-build:local")
-    parser.add_argument("--runtime-image", default="wheelos-core-test-runtime:local")
+    identity = f"{os.getuid()}-{os.getgid()}"
+    parser.add_argument(
+        "--build-image", default=f"wheelos-core-test-build-{identity}:local"
+    )
+    parser.add_argument(
+        "--runtime-image", default=f"wheelos-core-test-runtime-{identity}:local"
+    )
     parser.add_argument("--build-images", action="store_true")
     parser.add_argument(
         "--wheel-only",
@@ -475,6 +480,8 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if (args.stage == "diagnostic") != bool(args.target):
         parser.error("--target is required only for the diagnostic stage")
+    if args.cache_dir is None:
+        args.cache_dir = Path.home() / ".cache/wheelos-core-testing"
     args.workspace = ROOT
     args.package_dir = args.artifacts
     args.repository_cache = args.repository_cache or args.cache_dir / "repository"

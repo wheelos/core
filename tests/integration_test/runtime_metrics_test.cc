@@ -18,7 +18,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
-#include <filesystem>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -575,8 +574,6 @@ TEST_F(RuntimeMetricsTest, RunnableTaskWaitsBehindBlockedProcessor) {
 }  // namespace apollo
 
 int main(int argc, char** argv) {
-  const auto cyber_path = (std::filesystem::current_path() / "cyber").string();
-  setenv("CYBER_PATH", cyber_path.c_str(), 1);
   testing::InitGoogleTest(&argc, argv);
   if (!apollo::cyber::Init(argv[0])) return EXIT_FAILURE;
   const int result = RUN_ALL_TESTS();

@@ -21,7 +21,7 @@ This guide explains how to record message data and replay it later for debugging
 Record data from channels using the recorder tool or a Python example.
 
 ```bash
-source scripts/env/runtime.bash
+use-runtime //examples:runtime
 cyber_recorder record --help
 ```
 

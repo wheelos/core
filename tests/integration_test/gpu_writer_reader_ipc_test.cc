@@ -10,6 +10,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -90,7 +92,7 @@ int RunReader(int descriptor_fd, int result_fd) {
   }
   auto node = apollo::cyber::CreateNode("gpu_ipc_reader_node");
   std::vector<cudaStream_t> streams(kReaderCount, nullptr);
-  std::vector<uint32_t> received_counts(kReaderCount, 0);
+  std::array<std::atomic<uint32_t>, kReaderCount> received_counts{};
   std::vector<std::shared_ptr<GpuReader<IpcMeta>>> readers;
   readers.reserve(kReaderCount);
   for (uint32_t reader_index = 0; reader_index < kReaderCount; ++reader_index) {
@@ -110,15 +112,15 @@ int RunReader(int descriptor_fd, int result_fd) {
                               cudaMemcpyDeviceToHost,
                               streams[reader_index]) == cudaSuccess &&
               cudaStreamSynchronize(streams[reader_index]) == cudaSuccess;
-          const uint32_t expected_frame = 42 + received_counts[reader_index];
-          const uint8_t expected_value =
-              static_cast<uint8_t>(0x5a + received_counts[reader_index]);
+          const uint32_t seen = received_counts[reader_index].fetch_add(
+              1, std::memory_order_acq_rel);
+          const uint32_t expected_frame = 42 + seen;
+          const uint8_t expected_value = static_cast<uint8_t>(0x5a + seen);
           const uint8_t result = copied && value == expected_value &&
                                          view->frame_id == expected_frame
                                      ? 1
                                      : 0;
           WriteAll(result_fd, &result, sizeof(result));
-          ++received_counts[reader_index];
         });
     if (!reader || !reader->is_ready()) {
       const uint8_t status = kChildGpuIpcUnavailable;
@@ -145,11 +147,18 @@ int RunReader(int descriptor_fd, int result_fd) {
   if (!WriteAll(result_fd, &ready, sizeof(ready))) {
     return 15;
   }
-  std::this_thread::sleep_for(std::chrono::seconds(2));
+  // Keep readers alive until parent finishes all frames (closes descriptor_fd).
+  uint8_t stop_signal = 0;
+  struct pollfd done_poll = {descriptor_fd, POLLIN | POLLHUP, 0};
+  if (poll(&done_poll, 1, 15000) > 0) {
+    static_cast<void>(read(descriptor_fd, &stop_signal, sizeof(stop_signal)));
+  }
   readers.clear();
   bool received_all = true;
   for (uint32_t reader_index = 0; reader_index < kReaderCount; ++reader_index) {
-    received_all = received_all && received_counts[reader_index] == kFrameCount;
+    received_all =
+        received_all && received_counts[reader_index].load(
+                            std::memory_order_acquire) == kFrameCount;
     cudaStreamDestroy(streams[reader_index]);
   }
   return received_all ? 0 : 16;
@@ -274,10 +283,10 @@ TEST(GpuWriterReaderIpcTest, ForkedWriterAndReaderBootstrapAutomatically) {
   }
   const uint8_t start = 1;
   ASSERT_TRUE(WriteAll(descriptor_pipe[1], &start, sizeof(start)));
-  close(descriptor_pipe[1]);
 
   uint8_t ready = 0;
   if (!ReadByteWithTimeout(result_pipe[0], &ready, 5000)) {
+    close(descriptor_pipe[1]);
     close(result_pipe[0]);
     int status = 0;
     ASSERT_EQ(waitpid(child, &status, 0), child);
@@ -291,21 +300,20 @@ TEST(GpuWriterReaderIpcTest, ForkedWriterAndReaderBootstrapAutomatically) {
            << status;
   }
   if (ready == kChildCyberUnavailable) {
+    close(descriptor_pipe[1]);
     close(result_pipe[0]);
     int status = 0;
     ASSERT_EQ(waitpid(child, &status, 0), child);
     GTEST_SKIP() << "The child could not initialize Cyber RT.";
   }
   if (ready == kChildGpuIpcUnavailable) {
+    close(descriptor_pipe[1]);
     close(result_pipe[0]);
     int status = 0;
     ASSERT_EQ(waitpid(child, &status, 0), child);
     GTEST_SKIP() << "Child CUDA IPC import is unavailable on this host.";
   }
   ASSERT_EQ(ready, kChildReady);
-  // Allow the independently-created data and ACK endpoints to complete RTPS
-  // discovery before the first packet; later iterations exercise reclamation.
-  std::this_thread::sleep_for(std::chrono::milliseconds(500));
   auto session =
       GpuChannelManager::Instance()->GetSession("test/gpu_cross_process");
   ASSERT_NE(session, nullptr);
@@ -324,8 +332,20 @@ TEST(GpuWriterReaderIpcTest, ForkedWriterAndReaderBootstrapAutomatically) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
       }
     }
+    size_t signaled_fences = 0;
+    const auto post_fences = session->pool()->GetLastPostFences(0);
+    for (const auto& fence : post_fences) {
+      if (session->sync_engine()->IsFenceSignaled(fence)) {
+        ++signaled_fences;
+      }
+    }
     ASSERT_TRUE(loan.has_value())
-        << "slot was not reclaimed after reader ACK for frame " << frame;
+        << "slot was not reclaimed after reader ACK for frame " << frame
+        << " (slot_state="
+        << static_cast<int>(session->pool()->GetSlotState(0))
+        << ", consumers=" << session->GetConsumerCount()
+        << ", post_fences=" << post_fences.size()
+        << ", signaled=" << signaled_fences << ")";
     loan->metadata().frame_id = 42 + frame;
     ASSERT_EQ(
         cudaMemsetAsync(loan->device_ptr(), static_cast<int>(0x5a + frame),
@@ -344,6 +364,7 @@ TEST(GpuWriterReaderIpcTest, ForkedWriterAndReaderBootstrapAutomatically) {
     }
   }
 
+  close(descriptor_pipe[1]);
   close(result_pipe[0]);
   int status = 0;
   ASSERT_EQ(waitpid(child, &status, 0), child);

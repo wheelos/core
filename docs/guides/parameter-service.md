@@ -24,8 +24,8 @@ The parameter service is used for runtime configuration and dynamic system setti
 ## Example usage
 
 ```bash
-source scripts/env/runtime.bash
-python cyber/python/cyber_py3/examples/parameter.py
+use-runtime //examples:runtime
+example parameter
 ```
 
 ## Common patterns

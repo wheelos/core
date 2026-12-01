@@ -39,6 +39,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":gpu_control_endpoint",
+        "//cyber:state",
         "//cyber/common:log",
         "//cyber/common:util",
         "//cyber/message:raw_message",

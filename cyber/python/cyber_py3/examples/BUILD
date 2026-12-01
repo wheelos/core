@@ -3,11 +3,33 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 package(default_visibility = ["//:internal"])
 
 py_binary(
+    name = "example",
+    srcs = [
+        "client.py",
+        "example.py",
+        "listener.py",
+        "parameter.py",
+        "service.py",
+        "talker.py",
+        "time.py",
+        "timer.py",
+    ],
+    main = "example.py",
+    deps = [
+        "//cyber/proto:unit_test_py_pb2",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:cyber_time",
+        "//cyber/python/pycyber:cyber_timer",
+        "//cyber/python/pycyber:parameter",
+    ],
+)
+
+py_binary(
     name = "record",
     srcs = ["record.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:record",
+        "//cyber/python/pycyber:record",
     ],
 )
 
@@ -15,7 +37,7 @@ py_binary(
     name = "time",
     srcs = ["time.py"],
     deps = [
-        "//cyber/python/cyber_py3:cyber_time",
+        "//cyber/python/pycyber:cyber_time",
     ],
 )
 
@@ -24,8 +46,8 @@ py_binary(
     srcs = ["timer.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:cyber_timer",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:cyber_timer",
     ],
 )
 
@@ -34,7 +56,7 @@ py_binary(
     srcs = ["talker.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
+        "//cyber/python/pycyber:cyber",
     ],
 )
 
@@ -43,7 +65,7 @@ py_binary(
     srcs = ["listener.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
+        "//cyber/python/pycyber:cyber",
     ],
 )
 
@@ -52,8 +74,8 @@ py_binary(
     srcs = ["parameter.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:parameter",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:parameter",
     ],
 )
 
@@ -62,7 +84,7 @@ py_binary(
     srcs = ["service.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
+        "//cyber/python/pycyber:cyber",
     ],
 )
 
@@ -71,7 +93,7 @@ py_binary(
     srcs = ["client.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
+        "//cyber/python/pycyber:cyber",
     ],
 )
 
@@ -79,8 +101,8 @@ py_binary(
     name = "record_trans",
     srcs = ["record_trans.py"],
     deps = [
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:record",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:record",
     ],
 )
 
@@ -91,11 +113,7 @@ py_test(
     deps = [
         "//cyber/proto:record_py_pb2",
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:cyber_time",
-        "//cyber/python/cyber_py3:cyber_timer",
-        "//cyber/python/cyber_py3:parameter",
-        "//cyber/python/cyber_py3:record",
+        "//cyber/python/pycyber",
     ],
 )
 
@@ -104,7 +122,7 @@ py_binary(
     srcs = ["record_channel_info.py"],
     deps = [
         "//cyber/proto:record_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:record",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:record",
     ],
 )

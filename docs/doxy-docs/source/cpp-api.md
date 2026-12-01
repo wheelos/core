@@ -158,12 +158,11 @@ library and receive messages through DAG-configured readers. Use
 `TimerComponent` for periodic work. The [component tutorial](../../getting-started/quickstart.md)
 contains a complete BUILD, DAG, launch, and runtime example.
 
-The timer example can be built and run with:
+The timer example can be built and run inside the Core container with:
 
 ```bash
-bazel build //examples/timer_component_example/...
-source scripts/env/runtime.bash
-mainboard -d examples/timer_component_example/timer.dag
+use-runtime //examples/timer_component_example:runtime
+mainboard -d dag/timer_component_example/timer.dag
 ```
 
 ## Time, duration, and rate

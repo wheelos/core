@@ -57,7 +57,8 @@ Cache reuse does not mean a cold build was tested. Bazel output state is
 separate from dependency/action caches. A source snapshot keyed by file contents
 and Git HEAD, index and tags
 keeps generated build files and packaging staging out of the invoking checkout;
-changes during a run cannot silently alter that snapshot. Images are reused unless missing or
+changes during a run cannot silently alter that snapshot. Default image tags include the invoking UID/GID so users do not reuse an image
+with a different account mapping. Images are reused unless missing or
 `--build-images` is requested. Rebuild them after changing the Dockerfile or
 the pinned Bazel version.
 

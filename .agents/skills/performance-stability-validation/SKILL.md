@@ -37,23 +37,23 @@ Build the validation image from the repository root. Do not mount host
 clean build:
 
 ```bash
-docker build \
-  --build-arg WHEELOS_UID="$(id -u)" \
-  --build-arg WHEELOS_GID="$(id -g)" \
+docker build --target build \
+  --build-arg TEST_UID="$(id -u)" \
+  --build-arg TEST_GID="$(id -g)" \
   -t wheelos-core-validation:x86_64 \
-  -f docker/dev.x86_64.dockerfile .
+  -f docker/test.dockerfile .
 ```
 
-Run as the non-root `wheelos` user. Use unlimited memlock for shared-memory,
+Run as the invoking non-root UID/GID. Use unlimited memlock for shared-memory,
 io_uring, or RTPS tests. Use `--privileged` only when the selected transport
 requires additional IPC/kernel permissions.
 
 ```bash
 mkdir -p artifacts/validation
-docker run --rm --user wheelos \
-  -e HOME=/home/wheelos -e USER=wheelos \
+docker run --rm --user "$(id -u):$(id -g)" \
+  -e HOME=/home/tester \
   -v "$PWD:/workspace" -w /workspace \
-  --network host --ipc private --shm-size=1g \
+  --ipc private --shm-size=1g \
   --ulimit memlock=-1:-1 --security-opt seccomp=unconfined \
   wheelos-core-validation:x86_64 \
   bash -lc 'set -euo pipefail; command -v bazel; bazel --version'
@@ -65,10 +65,8 @@ Docker's 64 MB default `/dev/shm` cannot hold the iceoryx segment (about
 284 MB). A 512 MB limit has not been qualified for concurrent tests; keep
 the 1 GB setting for the runtime matrix. `seccomp=unconfined` is scoped to
 the validation container so non-root io_uring calls are not silently denied.
-For long builds and runtime matrices, use the retained-container
-`docker create` / `docker start` / `docker wait` procedure in
-`docs/guides/release-validation.md` instead of attached `docker run --rm`.
-Inspect the exit code, `OOMKilled`, and logs before removing the container.
+For long builds and runtime matrices, use the isolated stage runner in
+`docs/guides/release-and-verification.md` and retain its reports.
 If the leak check is explicitly waived for a diagnostic run, record its gate
 as **not evaluated**, not passed.
 
@@ -79,7 +77,7 @@ Inside the clean container, build from source and run the repository baseline:
 ```bash
 set -euo pipefail
 bash scripts/release/check_bzlmod_lockfile.sh --check
-bazel build --config=ci --distdir=/tmp/cache //cyber //:wheelos_core
+bazel build --config=ci --distdir=/tmp/cache //cyber //:core_deb
 bash scripts/release/run_performance_baseline.sh \
   --outdir=artifacts/validation/performance --quick
 ```
@@ -113,7 +111,8 @@ two hours and write results to a separate directory:
 
 ```bash
 mkdir -p artifacts/validation/stability
-source scripts/env/runtime.bash
+bazel build --config=ci //:core
+source "$(bazel cquery --config=ci //:core --output=files)/bin/setup.bash"
 bazel build --config=ci //tests/perf_test:benchmark_monitor
 timeout --foreground --kill-after=30s 2h \
   bazel-bin/tests/perf_test/benchmark_monitor \

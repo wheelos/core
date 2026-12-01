@@ -35,6 +35,7 @@
 #include "cyber/node/node.h"
 #include "cyber/node/reader.h"
 #include "cyber/node/writer.h"
+#include "cyber/state.h"
 #include "cyber/transport/nvsci/gpu_channel_manager.h"
 #include "cyber/transport/nvsci/gpu_channel_session.h"
 #include "cyber/transport/nvsci/gpu_control_protocol.h"
@@ -512,6 +513,17 @@ class GpuReader {
     const auto deadline =
         std::chrono::steady_clock::now() +
         std::chrono::milliseconds(options_.bootstrap_timeout_ms);
+    while ((!ack_writer_ || !ack_writer_->HasReader() || !data_reader_ ||
+            !data_reader_->HasWriter()) &&
+           !apollo::cyber::IsShutdown() &&
+           std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (apollo::cyber::IsShutdown() ||
+        (ack_writer_ && !ack_writer_->HasReader()) ||
+        (data_reader_ && !data_reader_->HasWriter())) {
+      return false;
+    }
     std::unique_lock<std::mutex> lock(bootstrap_mutex_);
     while (!registration_confirmed_) {
       lock.unlock();

@@ -110,6 +110,16 @@ cc_library(
 )
 
 cc_test(
+    name = "global_data_test",
+    size = "small",
+    srcs = ["global_data_test.cc"],
+    deps = [
+        ":global_data",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "macros_test",
     size = "small",
     srcs = ["macros_test.cc"],

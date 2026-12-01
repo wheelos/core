@@ -41,6 +41,10 @@ class ModuleController {
   bool LoadAll();
   void Clear();
 
+  static bool ResolveModuleLibrary(const std::string& work_root,
+                                   const std::string& library,
+                                   std::string* resolved_path);
+
  private:
   bool LoadModule(const std::string& path);
   bool LoadModule(const DagConfig& dag_config);

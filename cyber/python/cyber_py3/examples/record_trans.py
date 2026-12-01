@@ -20,19 +20,16 @@
 
 import sys
 
-from cyber.python.cyber_py3 import cyber
-from cyber.python.cyber_py3 import record
+from pycyber import cyber
+from pycyber import record
 
 
-TEST_RECORD_FILE = "trans_ret.record"
-
-
-def test_record_trans(reader_path):
+def test_record_trans(reader_path, writer_path):
     """
     Record trans.
     """
     fwriter = record.RecordWriter()
-    if not fwriter.open(TEST_RECORD_FILE):
+    if not fwriter.open(writer_path):
         print('Failed to open record writer!')
         return
     print('+++ Begin to trans +++')
@@ -54,10 +51,10 @@ def test_record_trans(reader_path):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        print('Usage: %s record_file' % sys.argv[0])
-        sys.exit(0)
+    if len(sys.argv) < 3:
+        print('Usage: %s <input.record> <output.record>' % sys.argv[0])
+        sys.exit(1)
 
     cyber.init()
-    test_record_trans(sys.argv[1])
+    test_record_trans(sys.argv[1], sys.argv[2])
     cyber.shutdown()

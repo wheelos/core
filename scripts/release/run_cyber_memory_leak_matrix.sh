@@ -45,6 +45,7 @@ for target in "${targets[@]}"; do
   binary="${target##*:}"
   echo "Running ${target}"
   set +e
+  WHEELOS_RUNTIME_ROOT="${WHEELOS_RUNTIME_ROOT:-${REPO_ROOT}/cyber}" \
   valgrind \
     --leak-check=full \
     --show-leak-kinds=definite,indirect,possible \

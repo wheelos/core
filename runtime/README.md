@@ -5,6 +5,10 @@ same development, installation and archive layout. Bzlmod resolves source
 dependencies in the final product; assembly never starts devices or downloads
 models.
 
+For a beginner walkthrough and a field-by-field reference, see
+[component development](../docs/guides/component-development.md) and
+[runtime modules and products](../docs/reference/runtime-composition.md).
+
 For peer product roots, prefer the complete Core-owned macro:
 
 ```starlark
@@ -13,7 +17,7 @@ load("@core//runtime:product.bzl", "runtime_product")
 runtime_product(
     name = "example",
     modules = [":example_module"],
-    default_dag = "dag/example/example.dag",
+    default_dag = "dag/example_module/example.dag",
 )
 ```
 
@@ -26,32 +30,29 @@ mutually exclusive `default_dag`/`default_launch`, and the reviewed deployment
 
 Core also provides `//:core`, a tools-only product with no business modules.
 Use `//:core_package`, `//:core_install`, or `//:core_deb` for delivery.
-The latter installs package `wheelos-core` under `/opt/wheelos/core`.
+The latter installs package `wheelos-core` under `/opt/wheelos/core` and
+exposes command wrappers on `PATH` via `/etc/profile.d/wheelos-core.sh`.
 `//:core_run` requires an explicit `--dag` or `--launch` because it has no
-default entrypoint. These are separate from the existing `//:wheelos_core`
-Debian package.
+default entrypoint.
 
 For lower-level assembly or custom archive formats:
 
 ```starlark
-load("@core//runtime:runtime.bzl", "runtime_layout", "runtime_module", "runtime_package", "runtime_run")
+load("@core//runtime:runtime.bzl", "runtime_layout", "runtime_module", "runtime_package_files", "runtime_run")
 
 runtime_module(
-    name = "module",
-    module_name = "example",
+    name = "example",
     components = [":libexample.so"],
-    files = {
-        ":configuration": "conf/example/example.pb.txt",
-        ":dag": "dag/example/example.dag",
-    },
+    confs = [":example.pb.txt"],
+    dags = [":example.dag"],
 )
 runtime_layout(
     name = "runtime",
-    modules = [":module"],
+    modules = [":example"],
     default_dag = "dag/example/example.dag",
 )
 runtime_run(name = "run", runtime = ":runtime")
-runtime_package(name = "package_files", runtime = ":runtime")
+runtime_package_files(name = "package_files", runtime = ":runtime")
 ```
 
 Pass `package_files` to `@rules_pkg//pkg:tar.bzl`'s `pkg_tar` or
@@ -63,10 +64,13 @@ Arguments following `--` are passed literally to mainboard.
 ## Contributions
 
 `RuntimeModuleInfo` exports `name`, `(File, destination)` `entries`, and declared
-transitive `libraries`. `runtime_module` accepts `components`, `executables`,
-`files`, `resources`, and `dependency_metadata`. A `files` value is either one
-exact destination (requiring one file) or a directory ending in `/` (file
-basenames are appended). Directory artifacts preserve their subtree.
+transitive `libraries`. `runtime_module` uses its target `name` directly as the
+module namespace and accepts `components`, `executables`, `confs`, `dags`,
+`launches`, `files`, and `resources`. `confs`, `dags`, and `launches` place
+files under `conf/<name>/`, `dag/<name>/`, and `launch/<name>/` by basename.
+A `files` value is either one exact destination (requiring one file) or a
+directory ending in `/` (file basenames are appended). Directory artifacts
+preserve their subtrees.
 
 Module-owned paths are `conf/<module>/`, `dag/<module>/`, `launch/<module>/`,
 `share/<module>/`, `lib/components/<module>/`, `bin/modules/<module>/` and
@@ -86,8 +90,9 @@ Set it false for new modules. Unclassified files are assets. `namespace` must
 be the module name or begin with `<module>/`.
 
 The layout installs declared default runfiles and `CcInfo` shared libraries,
-including the core Python bindings and protobuf Python runfiles. `python/pycyber`
-provides the wheel's public import spelling alongside source import paths.
+including the core Python bindings and protobuf Python runfiles. `PyInfo.imports`
+exposes `pycyber` directly alongside `cyber.python.cyber_py3` without
+duplicating native extensions.
 Declared `PyInfo.imports` are retained in `share/core/python_imports`; both
 setup and wrappers resolve them relative to the relocated `python/` tree.
 External runfiles keys are rooted under their canonical repository directory.

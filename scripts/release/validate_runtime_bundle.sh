@@ -36,14 +36,14 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "${REPO_ROOT}"
 
 if [ -n "$BUILD_CONFIG" ]; then
-  bazel build --config="$BUILD_CONFIG" --distdir="$DISTDIR" //:wheelos_core
+  bazel build --config="$BUILD_CONFIG" --distdir="$DISTDIR" //:core_deb
   mapfile -t DEB_OUTPUTS < <(
     bazel cquery --config="$BUILD_CONFIG" --distdir="$DISTDIR" \
-      //:wheelos_core --output=files |
+      //:core_deb --output=files |
       sed -n '/\.deb$/p'
   )
   if [ "${#DEB_OUTPUTS[@]}" -ne 1 ]; then
-    echo "Expected exactly one deb output for //:wheelos_core, found ${#DEB_OUTPUTS[@]}" >&2
+    echo "Expected exactly one deb output for //:core_deb, found ${#DEB_OUTPUTS[@]}" >&2
     exit 1
   fi
   DEB="${DEB_OUTPUTS[0]}"
@@ -62,13 +62,14 @@ if [ -z "$WORKDIR" ]; then
 elif [[ "$WORKDIR" != /* ]]; then
   WORKDIR="$REPO_ROOT/$WORKDIR"
 fi
-BUNDLE_ROOT="$WORKDIR/root"
-rm -rf "$WORKDIR"
-mkdir -p "$BUNDLE_ROOT"
-trap 'rm -rf "${WORKDIR}"' EXIT
+mkdir -p "$WORKDIR"
+BUNDLE_ROOT="$(mktemp -d "$WORKDIR/runtime.XXXXXX")"
+trap 'rm -rf "${BUNDLE_ROOT}"' EXIT
 
 dpkg-deb -x "${DEB}" "${BUNDLE_ROOT}"
-source "${BUNDLE_ROOT}/opt/wheelos_core/setup.bash"
+test -f "${BUNDLE_ROOT}/etc/profile.d/wheelos-core.sh"
+# shellcheck source=/dev/null
+source "${BUNDLE_ROOT}/opt/wheelos/core/bin/setup.bash"
 
 command -v mainboard
 command -v cyber_recorder

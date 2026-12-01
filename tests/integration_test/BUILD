@@ -78,7 +78,7 @@ py_test(
     ],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
+        "//cyber/python/pycyber:cyber",
     ],
 )
 
@@ -161,7 +161,10 @@ cc_test(
     name = "gpu_writer_reader_ipc_test",
     size = "medium",
     srcs = ["gpu_writer_reader_ipc_test.cc"],
-    tags = ["local"],
+    tags = [
+        "exclusive",
+        "local",
+    ],
     target_compatible_with = requires_cuda(),
     deps = [
         "//cyber:cyber_core",

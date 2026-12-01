@@ -25,13 +25,17 @@ cd "$REPO_ROOT"
 LOCKFILE_TARGETS=(
   //cyber
   //cyber:runtime_tools
-  //:wheelos_core
+  //:core
+  //:core_deb
   //cyber/message/...
   //cyber/python/internal:_cyber_wrapper.so
+  //cyber/python/pycyber:all
   //cyber/python/cyber_py3/test:all
   //cyber/python/cyber_py3/examples:examples_smoke_test
   //cyber/transport/rtps:rtps_test
   //cyber/transport/integration_test:rtps_transceiver_test
+  //examples:runtime_smoke_test
+  //tests:unit
   //tests/integration_test:examples_regression_tests
   //cyber/proto:record_py_pb2
 )

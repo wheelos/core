@@ -192,6 +192,10 @@ cc_test(
     name = "gpu_zero_copy_perf_test",
     size = "small",
     srcs = ["gpu_zero_copy_perf_test.cc"],
+    tags = [
+        "exclusive",
+        "local",
+    ],
     target_compatible_with = requires_cuda(),
     deps = [
         "//cyber:cyber_core",

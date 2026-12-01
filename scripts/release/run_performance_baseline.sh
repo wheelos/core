@@ -60,7 +60,7 @@ if [ "$LARGE_MESSAGE_COMPARISON" = true ]; then
   )
 fi
 
-CYBER_PATH="$REPO_ROOT/cyber" \
+WHEELOS_RUNTIME_ROOT="$REPO_ROOT/cyber" \
   "$REPO_ROOT/bazel-bin/tests/perf_test/benchmark_monitor" \
   "${BENCHMARK_ARGS[@]}" | tee "$OUTDIR/benchmark.log"
 

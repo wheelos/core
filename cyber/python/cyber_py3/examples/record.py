@@ -23,12 +23,15 @@ Run with:
     bazel run //cyber/python/cyber_py3/examples:record
 """
 
+import os
+import sys
+import tempfile
 import time
 
 from google.protobuf.descriptor_pb2 import FileDescriptorProto
 
 from cyber.proto.unit_test_pb2 import Chatter, ChatterBenchmark
-from cyber.python.cyber_py3 import record
+from pycyber import record
 
 
 MSG_TYPE = "apollo.cyber.proto.ChatterBenchmark"
@@ -113,7 +116,14 @@ def test_record_reader(reader_path):
 
 
 if __name__ == '__main__':
-    test_record_file = "/tmp/test_writer.record"
+    test_record_file = (
+        sys.argv[1]
+        if len(sys.argv) > 1
+        else os.path.join(
+            os.environ.get("TEST_TMPDIR") or tempfile.gettempdir(),
+            "test_writer.record",
+        )
+    )
 
     print('Begin to write record file: {}'.format(test_record_file))
     test_record_writer(test_record_file)

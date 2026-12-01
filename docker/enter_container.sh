@@ -1,32 +1,18 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-cd "${DIR}/.."
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+HOST_UID="$(id -u)"
+HOST_GID="$(id -g)"
+export HOST_UID HOST_GID
+export CORE_CACHE_DIR="${CORE_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/wheelos-core}"
+mkdir -p "${CORE_CACHE_DIR}"/{home,output,repository,disk,distdir}
 
-# Ensure environment is initialized
-if [ ! -f .env ]; then
-    echo "❌ .env not found; run: bash docker/reset_container.sh"
-    exit 1
+compose=(docker compose --project-name "wheelos-core-${HOST_UID}" \
+  -f "${root}/docker/docker-compose.yml")
+"${compose[@]}" up -d --no-recreate core-dev
+exec_args=()
+if [[ ! -t 0 ]]; then
+  exec_args=(-T)
 fi
-
-# Load environment variables
-source .env
-
-# Ensure the container is running
-if [ -z "$(docker compose --env-file .env -f docker/docker-compose.yml ps -q cyber-dev)" ]; then
-    echo "🔄 Container not running — starting in background..."
-    docker compose --env-file .env -f docker/docker-compose.yml up -d
-fi
-
-echo "🚀 Entering container as [${HOST_USER}]..."
-
-# Enter container with numeric UID:GID; passwd/group mounts provide name lookup.
-CUSTOM_PS1="${HOST_USER}@cyber-dev:\\w\\$ "
-docker compose --env-file .env -f docker/docker-compose.yml exec \
-  --user "${HOST_UID}:${HOST_GID}" \
-  -e HOME="/home/${HOST_USER}" \
-  -e USER="${HOST_USER}" \
-  -e TERM="${TERM:-xterm-256color}" \
-  -e PS1="${CUSTOM_PS1}" \
-  cyber-dev /bin/bash -i
+exec "${compose[@]}" exec "${exec_args[@]}" core-dev /bin/bash "$@"

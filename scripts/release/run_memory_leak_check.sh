@@ -47,12 +47,13 @@ else
   case "${TARGET}" in
     //examples:record)
     bazel build --config=ci "${TARGET}" >/dev/null
-    COMMAND=("${REPO_ROOT}/bazel-bin/examples/record")
+    COMMAND=("${REPO_ROOT}/bazel-bin/examples/record" "${OUTDIR}/leak.record")
     ;;
     *) echo "Unsupported target: ${TARGET}" >&2; exit 2 ;;
   esac
 fi
 
+WHEELOS_RUNTIME_ROOT="${WHEELOS_RUNTIME_ROOT:-${REPO_ROOT}/cyber}" \
 valgrind \
   --leak-check=full \
   --show-leak-kinds=definite,indirect,possible \

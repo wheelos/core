@@ -14,7 +14,7 @@ Read this when changing runtime, transport, message, example, or test code.
 - Prefer Bazel targets instead of invoking compilers directly.
 - The canonical Ubuntu 22.04 CI build and test entrypoint is
   `bash scripts/release/ubuntu2204_baseline.sh`. It checks the release version
-  and Bzlmod lockfile, builds `//cyber` and `//:wheelos_core`, and runs the
+  and Bzlmod lockfile, builds `//cyber` and `//:core_deb`, and runs the
   layered unit and integration test matrix, including
   `//tests/integration_test:core_tool_matrix_tests`.
 - To match GitHub Actions when running Python tests locally, use Python 3.10
@@ -42,7 +42,7 @@ Read this when changing runtime, transport, message, example, or test code.
 - The complete native/Python runtime, transport, record/play, mainboard, and
   command-line tool acceptance matrix is
   `//tests/integration_test:core_tool_matrix_tests`.
-- Run `source scripts/env/runtime.bash` before using tools from `bazel-bin`.
+- Build `//:core` and source its generated `bin/setup.bash` before running tools.
 - If an integration test has a timing-sensitive failure, rerun only the failed
   target once and distinguish an intermittent failure from a regression.
 - Iceoryx tests use shared `/tmp` and `/dev/shm` resource names. If local tests
@@ -56,7 +56,7 @@ Read this when changing runtime, transport, message, example, or test code.
   `//cyber/transport/nvsci:gpu_channel_session_test`, and
   `//tests/integration_test:gpu_channel_ipc_session_test`.
 - On a CUDA host, use `--config=cuda` for
-  `//cyber/transport/nvsci:gpu_writer_reader_test`,
+  `//cyber/gpu:gpu_writer_reader_test`,
   `//tests/integration_test:gpu_writer_reader_ipc_test`,
   `//examples:gpu_classifier_kernel_test`, and
   `//tests/perf_test:gpu_zero_copy_perf_test`. Set

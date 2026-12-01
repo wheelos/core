@@ -2,7 +2,7 @@
 
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load(":install.bzl", "pkg_install")
-load(":runtime.bzl", "runtime_layout", "runtime_package", "runtime_run")
+load(":runtime.bzl", "runtime_layout", "runtime_package_files", "runtime_run")
 
 def runtime_product(
         name,
@@ -54,7 +54,7 @@ def runtime_product(
         runtime = ":" + name,
         **common
     )
-    runtime_package(
+    runtime_package_files(
         name = name + "_files",
         runtime = ":" + name,
         **common

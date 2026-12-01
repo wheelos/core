@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "examples/record_play/record_play.h"
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -27,7 +29,6 @@
 
 #include "cyber/cyber.h"
 #include "cyber/record/record_writer.h"
-#include "examples/record_play/record_play.h"
 
 namespace apollo {
 namespace cyber {
@@ -36,13 +37,44 @@ namespace record_play {
 namespace {
 
 using WriterMap =
-    std::unordered_map<std::string, std::shared_ptr<Writer<transport::PodMessage>>>;
+    std::unordered_map<std::string,
+                       std::shared_ptr<Writer<transport::PodMessage>>>;
+
+constexpr uint64_t kWarmupTag = 0x5741524d55503031ULL;
 
 struct ChannelRuntimeState {
   std::size_t next_index = 0;
   std::size_t mismatches = 0;
   std::size_t duplicates = 0;
+  bool warmed_up = false;
 };
+
+template <typename CallbackCheck>
+bool WarmupChannels(
+    const std::vector<std::string>& channels,
+    const std::vector<std::shared_ptr<Writer<transport::PodMessage>>>& writers,
+    CallbackCheck all_warmed) {
+  const uint8_t dummy = 0;
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (std::chrono::steady_clock::now() < deadline) {
+    if (all_warmed()) {
+      return true;
+    }
+    for (std::size_t i = 0; i < channels.size(); ++i) {
+      transport::PodChunkHeader header{};
+      header.payload_kind =
+          static_cast<uint32_t>(PayloadKindForChannel(channels[i]));
+      header.payload_size = sizeof(dummy);
+      header.reserved[0] = kWarmupTag;
+      auto msg = std::make_shared<transport::PodMessage>(header, &dummy,
+                                                         sizeof(dummy));
+      writers[i]->Write(msg);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  return all_warmed();
+}
 
 bool WriteDeterministicFixture(const std::string& path) {
   record::RecordWriter writer;
@@ -51,8 +83,8 @@ bool WriteDeterministicFixture(const std::string& path) {
     return false;
   }
 
-  const std::vector<std::string> channels = {
-      kImageFront6mm, kImageFront12mm, kPointCloud64};
+  const std::vector<std::string> channels = {kImageFront6mm, kImageFront12mm,
+                                             kPointCloud64};
   constexpr std::size_t kMessagesPerChannel = 4;
   constexpr std::size_t kPayloadSize = 128 * 1024;
   for (std::size_t channel_index = 0; channel_index < channels.size();
@@ -63,8 +95,8 @@ bool WriteDeterministicFixture(const std::string& path) {
       writer.Close();
       return false;
     }
-    for (std::size_t message_index = 0;
-         message_index < kMessagesPerChannel; ++message_index) {
+    for (std::size_t message_index = 0; message_index < kMessagesPerChannel;
+         ++message_index) {
       std::vector<uint8_t> payload(kPayloadSize);
       for (std::size_t i = 0; i < payload.size(); ++i) {
         payload[i] = static_cast<uint8_t>(
@@ -76,8 +108,8 @@ bool WriteDeterministicFixture(const std::string& path) {
       header.magic = transport::PodChunkHeader::kMagic;
       header.version = transport::PodChunkHeader::kVersion;
       header.header_size = sizeof(header);
-      header.payload_kind = static_cast<uint32_t>(
-          PayloadKindForChannel(channel));
+      header.payload_kind =
+          static_cast<uint32_t>(PayloadKindForChannel(channel));
       header.timestamp_ns =
           1000000000ULL + channel_index * 100000ULL + message_index;
       header.frame_id = channel_index * 100 + message_index;
@@ -114,16 +146,24 @@ class RecordPlayTest : public ::testing::Test {
       ASSERT_TRUE(std::filesystem::is_regular_file(record_path))
           << "configured CYBER_RECORD_PLAY_FIXTURE not found: " << record_path;
     } else {
+      const char* tmp_dir = std::getenv("TEST_TMPDIR");
+      const std::filesystem::path base_dir =
+          (tmp_dir != nullptr && tmp_dir[0] != '\0')
+              ? std::filesystem::path(tmp_dir)
+              : std::filesystem::current_path();
       generated_record_path_ =
-          "record_play_fixture_" + std::to_string(::getpid()) + "_" +
-          SanitizeName(
-              ::testing::UnitTest::GetInstance()->current_test_info()->name()) +
-          ".record";
+          (base_dir /
+           ("record_play_fixture_" + std::to_string(::getpid()) + "_" +
+            SanitizeName(::testing::UnitTest::GetInstance()
+                             ->current_test_info()
+                             ->name()) +
+            ".record"))
+              .string();
       ASSERT_TRUE(WriteDeterministicFixture(generated_record_path_));
       record_path = generated_record_path_;
     }
-    ASSERT_TRUE(LoadRecordPlayItems(record_path, /*max_per_channel=*/16,
-                                    &items_));
+    ASSERT_TRUE(
+        LoadRecordPlayItems(record_path, /*max_per_channel=*/16, &items_));
     schedule_ = ExpandRecordPlaySchedule(items_, /*repeat=*/2);
     expected_by_channel_.clear();
     for (const auto& item : schedule_) {
@@ -149,9 +189,10 @@ TEST_F(RecordPlayTest, RoundTripBaseline) {
   std::condition_variable cv;
   std::unordered_map<std::string, ChannelRuntimeState> runtime;
   RecordPlayStats stats;
-  const auto channels = std::vector<std::string>{
-      kImageFront6mm, kImageFront12mm, kPointCloud64};
+  const auto channels =
+      std::vector<std::string>{kImageFront6mm, kImageFront12mm, kPointCloud64};
 
+  std::size_t warmed_channels = 0;
   std::vector<std::shared_ptr<Node>> reader_nodes;
   std::vector<std::shared_ptr<Reader<transport::PodMessage>>> readers;
   for (const auto& channel : channels) {
@@ -162,8 +203,17 @@ TEST_F(RecordPlayTest, RoundTripBaseline) {
     auto reader = node->CreateReader<transport::PodMessage>(
         attr, [&, channel](const std::shared_ptr<transport::PodMessage>& msg) {
           std::lock_guard<std::mutex> lock(mutex);
-          auto& expected = expected_by_channel_[channel];
           auto& state = runtime[channel];
+          if (msg->header() != nullptr &&
+              msg->header()->reserved[0] == kWarmupTag) {
+            if (!state.warmed_up) {
+              state.warmed_up = true;
+              ++warmed_channels;
+              cv.notify_one();
+            }
+            return;
+          }
+          auto& expected = expected_by_channel_[channel];
           if (state.next_index >= expected.size()) {
             ++state.duplicates;
             ++stats.duplicates;
@@ -175,8 +225,8 @@ TEST_F(RecordPlayTest, RoundTripBaseline) {
             ++stats.mismatches;
           } else {
             ++stats.total_messages;
-            stats.total_bytes += item.payload.size() +
-                                 sizeof(transport::PodChunkHeader);
+            stats.total_bytes +=
+                item.payload.size() + sizeof(transport::PodChunkHeader);
           }
           ++state.next_index;
           cv.notify_one();
@@ -215,22 +265,28 @@ TEST_F(RecordPlayTest, RoundTripBaseline) {
       },
       std::chrono::seconds(10)));
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  ASSERT_TRUE(WarmupChannels(channels, writers, [&]() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return warmed_channels == channels.size();
+  }));
   const auto start = std::chrono::steady_clock::now();
   WriterMap writer_map = {
       {kImageFront6mm, writers[0]},
       {kImageFront12mm, writers[1]},
       {kPointCloud64, writers[2]},
   };
-  ASSERT_TRUE(PublishSchedule(schedule_, writer_map,
-                              std::chrono::milliseconds(1)));
+  ASSERT_TRUE(
+      PublishSchedule(schedule_, writer_map, std::chrono::milliseconds(1)));
 
   ASSERT_TRUE(WaitFor(
       [&]() {
         std::lock_guard<std::mutex> lock(mutex);
         return stats.total_messages == schedule_.size();
       },
-      std::chrono::seconds(30)));
+      std::chrono::seconds(30)))
+      << "received=" << stats.total_messages << " expected=" << schedule_.size()
+      << " mismatches=" << stats.mismatches
+      << " duplicates=" << stats.duplicates;
   const auto end = std::chrono::steady_clock::now();
 
   const double elapsed_s =
@@ -239,8 +295,8 @@ TEST_F(RecordPlayTest, RoundTripBaseline) {
   stats.throughput_mb_s =
       (static_cast<double>(stats.total_bytes) / (1024.0 * 1024.0)) /
       std::max(0.001, elapsed_s);
-  stats.throughput_msg_s = static_cast<double>(stats.total_messages) /
-                           std::max(0.001, elapsed_s);
+  stats.throughput_msg_s =
+      static_cast<double>(stats.total_messages) / std::max(0.001, elapsed_s);
 
   EXPECT_EQ(stats.mismatches, 0U);
   EXPECT_EQ(stats.duplicates, 0U);
@@ -258,9 +314,10 @@ TEST_F(RecordPlayTest, BurstStressNoLoss) {
   std::condition_variable cv;
   std::unordered_map<std::string, ChannelRuntimeState> runtime;
   RecordPlayStats stats;
-  const auto channels = std::vector<std::string>{
-      kImageFront6mm, kImageFront12mm, kPointCloud64};
+  const auto channels =
+      std::vector<std::string>{kImageFront6mm, kImageFront12mm, kPointCloud64};
 
+  std::size_t warmed_channels = 0;
   std::vector<std::shared_ptr<Node>> reader_nodes;
   std::vector<std::shared_ptr<Reader<transport::PodMessage>>> readers;
   for (const auto& channel : channels) {
@@ -271,8 +328,17 @@ TEST_F(RecordPlayTest, BurstStressNoLoss) {
     auto reader = node->CreateReader<transport::PodMessage>(
         attr, [&, channel](const std::shared_ptr<transport::PodMessage>& msg) {
           std::lock_guard<std::mutex> lock(mutex);
-          auto& expected = stress_expected_by_channel[channel];
           auto& state = runtime[channel];
+          if (msg->header() != nullptr &&
+              msg->header()->reserved[0] == kWarmupTag) {
+            if (!state.warmed_up) {
+              state.warmed_up = true;
+              ++warmed_channels;
+              cv.notify_one();
+            }
+            return;
+          }
+          auto& expected = stress_expected_by_channel[channel];
           if (state.next_index >= expected.size()) {
             ++state.duplicates;
             ++stats.duplicates;
@@ -284,8 +350,8 @@ TEST_F(RecordPlayTest, BurstStressNoLoss) {
             ++stats.mismatches;
           } else {
             ++stats.total_messages;
-            stats.total_bytes += item.payload.size() +
-                                 sizeof(transport::PodChunkHeader);
+            stats.total_bytes +=
+                item.payload.size() + sizeof(transport::PodChunkHeader);
           }
           ++state.next_index;
           cv.notify_one();
@@ -324,7 +390,10 @@ TEST_F(RecordPlayTest, BurstStressNoLoss) {
       },
       std::chrono::seconds(10)));
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  ASSERT_TRUE(WarmupChannels(channels, writers, [&]() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return warmed_channels == channels.size();
+  }));
   const auto start = std::chrono::steady_clock::now();
   WriterMap writer_map = {
       {kImageFront6mm, writers[0]},
@@ -339,7 +408,11 @@ TEST_F(RecordPlayTest, BurstStressNoLoss) {
         std::lock_guard<std::mutex> lock(mutex);
         return stats.total_messages == stress_schedule.size();
       },
-      std::chrono::seconds(120)));
+      std::chrono::seconds(120)))
+      << "received=" << stats.total_messages
+      << " expected=" << stress_schedule.size()
+      << " mismatches=" << stats.mismatches
+      << " duplicates=" << stats.duplicates;
   const auto end = std::chrono::steady_clock::now();
 
   const double elapsed_s =
@@ -348,8 +421,8 @@ TEST_F(RecordPlayTest, BurstStressNoLoss) {
   stats.throughput_mb_s =
       (static_cast<double>(stats.total_bytes) / (1024.0 * 1024.0)) /
       std::max(0.001, elapsed_s);
-  stats.throughput_msg_s = static_cast<double>(stats.total_messages) /
-                           std::max(0.001, elapsed_s);
+  stats.throughput_msg_s =
+      static_cast<double>(stats.total_messages) / std::max(0.001, elapsed_s);
 
   EXPECT_EQ(stats.mismatches, 0U);
   EXPECT_EQ(stats.duplicates, 0U);
@@ -367,10 +440,19 @@ int main(int argc, char** argv) {
   const char* test_srcdir = std::getenv("TEST_SRCDIR");
   const char* test_workspace = std::getenv("TEST_WORKSPACE");
   if (test_srcdir != nullptr && test_workspace != nullptr) {
-    const std::string config_root =
-        std::string(test_srcdir) + "/" + test_workspace +
-        "/examples/record_play/testdata/cyber";
-    setenv("CYBER_PATH", config_root.c_str(), 1);
+    const std::filesystem::path conf_path =
+        std::filesystem::path(test_srcdir) / test_workspace /
+        "examples/record_play/testdata/cyber/conf/cyber.pb.conf";
+    std::error_code ec;
+    const auto canonical_conf = std::filesystem::canonical(conf_path, ec);
+    const std::filesystem::path runtime_root =
+        !ec ? canonical_conf.parent_path().parent_path()
+            : conf_path.parent_path().parent_path();
+    setenv("WHEELOS_RUNTIME_ROOT", runtime_root.c_str(), 1);
+  }
+  if (std::getenv("CYBER_DOMAIN_ID") == nullptr) {
+    const std::string domain = std::to_string(40 + (::getpid() % 180));
+    setenv("CYBER_DOMAIN_ID", domain.c_str(), 1);
   }
   testing::InitGoogleTest(&argc, argv);
   apollo::cyber::Init(argv[0]);

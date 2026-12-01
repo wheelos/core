@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 
 #include "cyber/common/log.h"
 
@@ -40,6 +41,73 @@ inline std::string GetEnv(const std::string& var_name,
   return std::string(var);
 }
 
+inline bool ResolveRunfilesFile(const std::filesystem::path& relative_path,
+                                std::string* resolved_path) {
+  if (resolved_path == nullptr) {
+    return false;
+  }
+  resolved_path->clear();
+  auto canonical_if_file = [&](const std::filesystem::path& candidate) -> bool {
+    std::error_code file_ec;
+    const std::filesystem::path canonical =
+        std::filesystem::canonical(candidate, file_ec);
+    if (!file_ec && std::filesystem::is_regular_file(canonical, file_ec) &&
+        !file_ec) {
+      *resolved_path = canonical.string();
+      return true;
+    }
+    return false;
+  };
+
+  for (const char* env_name : {"RUNFILES_DIR", "TEST_SRCDIR"}) {
+    const char* base = std::getenv(env_name);
+    if (base == nullptr || *base == '\0') {
+      continue;
+    }
+    std::error_code dir_ec;
+    const std::filesystem::path root(base);
+    if (!std::filesystem::is_directory(root, dir_ec) || dir_ec) {
+      continue;
+    }
+    const char* workspace = std::getenv("TEST_WORKSPACE");
+    if (workspace != nullptr && *workspace != '\0' &&
+        canonical_if_file(root / workspace / relative_path)) {
+      return true;
+    }
+    if (canonical_if_file(root / relative_path)) {
+      return true;
+    }
+    for (const auto& entry :
+         std::filesystem::directory_iterator(root, dir_ec)) {
+      if (dir_ec) {
+        break;
+      }
+      std::error_code entry_ec;
+      if (entry.is_directory(entry_ec) && !entry_ec &&
+          canonical_if_file(entry.path() / relative_path)) {
+        return true;
+      }
+    }
+  }
+
+  const char* manifest_file = std::getenv("RUNFILES_MANIFEST_FILE");
+  if (manifest_file != nullptr && *manifest_file != '\0') {
+    std::ifstream manifest(manifest_file);
+    std::string logical_path;
+    std::string resolved;
+    const std::string suffix = relative_path.generic_string();
+    while (manifest >> logical_path >> resolved) {
+      if (logical_path.size() >= suffix.size() &&
+          logical_path.compare(logical_path.size() - suffix.size(),
+                               suffix.size(), suffix) == 0 &&
+          canonical_if_file(resolved)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 inline const std::string WorkRoot() {
   std::string work_root = GetEnv("WHEELOS_RUNTIME_ROOT");
   if (work_root.empty()) {
@@ -55,44 +123,12 @@ inline const std::string WorkRoot() {
     }
   }
   if (work_root.empty()) {
-    const char* runfiles_dir = std::getenv("RUNFILES_DIR");
-    if (runfiles_dir != nullptr) {
-      const std::filesystem::path runfiles_root(runfiles_dir);
-      const auto config_relative_path =
-          std::filesystem::path("cyber") / "conf" / "cyber.pb.conf";
-      if (std::filesystem::is_directory(runfiles_root)) {
-        const auto direct_config = runfiles_root / config_relative_path;
-        if (std::filesystem::exists(direct_config)) {
-          work_root = (runfiles_root / "cyber").string();
-        } else {
-          for (const auto& entry :
-               std::filesystem::directory_iterator(runfiles_root)) {
-            const auto candidate = entry.path() / config_relative_path;
-            if (std::filesystem::exists(candidate)) {
-              work_root = (entry.path() / "cyber").string();
-              break;
-            }
-          }
-        }
-      }
-    }
-  }
-  if (work_root.empty()) {
-    const char* manifest_file = std::getenv("RUNFILES_MANIFEST_FILE");
-    if (manifest_file != nullptr) {
-      std::ifstream manifest(manifest_file);
-      std::string logical_path;
-      std::string resolved_path;
-      while (manifest >> logical_path >> resolved_path) {
-        const std::string suffix = "cyber/conf/cyber.pb.conf";
-        if (logical_path.size() >= suffix.size() &&
-            logical_path.compare(logical_path.size() - suffix.size(),
-                                 suffix.size(), suffix) == 0) {
-          work_root =
-              std::filesystem::path(resolved_path).parent_path().parent_path();
-          break;
-        }
-      }
+    std::string conf_path;
+    if (ResolveRunfilesFile(
+            std::filesystem::path("cyber") / "conf" / "cyber.pb.conf",
+            &conf_path)) {
+      work_root =
+          std::filesystem::path(conf_path).parent_path().parent_path().string();
     }
   }
   if (work_root.empty()) {

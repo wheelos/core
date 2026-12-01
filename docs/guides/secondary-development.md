@@ -40,7 +40,7 @@ cc_binary(
 py_binary(
     name = "python_consumer",
     srcs = ["python_consumer.py"],
-    deps = ["@wheelos_core//cyber/python/cyber_py3:cyber"],
+    deps = ["@wheelos_core//cyber/python/pycyber:cyber"],
 )
 ```
 
@@ -76,7 +76,7 @@ bazel_dep(name = "wheelos_core", version = "1.0.0")
 The downstream project should then depend on the public targets, such as:
 
 - `@wheelos_core//cyber:cyber`
-- `@wheelos_core//cyber/python/cyber_py3:cyber`
+- `@wheelos_core//cyber/python/pycyber:cyber`
 
 ## 4. Installed runtime bundle
 
@@ -100,17 +100,21 @@ Use the generated public header and library path from the installed bundle or fr
 #include "cyber/cyber.h"
 ```
 
-The bundle installs the runtime libraries under `/opt/wheelos_core/lib` and the public headers under `/usr/local/include`.
+The runtime bundle installs libraries under `/opt/wheelos/core/lib`. Build
+against the source targets or the separately assembled SDK for public headers.
 
 ### Python consumers
 
-Use the public Python binding import path:
+Use the unified `pycyber` import path (which works identically in Bazel,
+unified runtimes, and `pip install pycyber`; `cyber.python.cyber_py3` remains as
+a compatibility shim):
 
 ```python
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber
 ```
 
-For packaged delivery, prefer the released `pycyber` wheel instead of relying on an ad hoc source-tree environment.
+For standalone Python environments without Bazel, install the released `pycyber`
+wheel instead of relying on an ad hoc source-tree `PYTHONPATH`.
 
 ## 6. Decision guide
 
@@ -119,13 +123,13 @@ Choose the path as follows:
 - If you are developing `wheelos_core` itself: use a local checkout and `--override_module`
 - If you are consuming a released version: use `bazel_dep(name = "wheelos_core", version = "...")`
 - If you are running the runtime as a deployed installation: use the installed bundle
-- If you are writing a Python app: use the released `pycyber` wheel or the Bazel Python target
+- If you are writing a Python app: use the released `pycyber` wheel or `@wheelos_core//cyber/python/pycyber:cyber`
 
 ## 7. Common mistakes
 
 - mixing a source-tree runtime with an installed bundle in the same shell
 - using an old checkout without overriding the module when testing a local patch
-- building Python code without the expected `cyber.python.cyber_py3` import path
+- running `pip install pycyber` against an un-migrated script without verifying `pycyber` dependencies
 - treating a local checkout as if it were a published release artifact
 
 ## Next steps

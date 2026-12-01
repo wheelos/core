@@ -19,22 +19,22 @@ cyber_recorder play --help
 
 ### 1. Load the runtime environment
 
-Source-tree runtime:
+Inside the Core Ubuntu container:
 
 ```bash
-source scripts/env/runtime.bash
+use-runtime //examples:runtime
 ```
 
-Installed bundle:
+Installed bundle (already on `PATH` in new login shells, or load full env with):
 
 ```bash
-source /opt/wheelos_core/setup.bash
+source /opt/wheelos/core/bin/setup.bash
 ```
 
 ### 2. Start an example
 
 ```bash
-cyber_launch start examples/common_component_example/common.launch
+cyber_launch start launch/common_component_example/common.launch
 ```
 
 ### 3. Inspect runtime behavior

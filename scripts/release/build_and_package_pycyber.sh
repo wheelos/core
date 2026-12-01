@@ -193,6 +193,9 @@ if [ "$SKIP_VALIDATE" = false ]; then
   if [ -n "${PYTHONUSERBASE:-}" ]; then
     BAZEL_TEST_ENV_ARGS+=("--test_env=PYTHONUSERBASE=$PYTHONUSERBASE")
   fi
+  bazel build --config=ci //:core
+  CORE_RUNTIME="$(realpath "$(bazel cquery --config=ci //:core --output=files)")"
+  BAZEL_TEST_ENV_ARGS+=("--test_env=WHEELOS_RUNTIME_ROOT=$CORE_RUNTIME")
   bazel test --config=ci "${BAZEL_TEST_ENV_ARGS[@]}" \
     //cyber/python/cyber_py3/examples:examples_smoke_test \
     --test_output=errors || { echo "Example smoke test failed" >&2; exit 1; }

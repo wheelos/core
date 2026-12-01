@@ -28,7 +28,7 @@
   ```bash
   bash scripts/release/build_release_artifacts.sh
   ```
-  It runs the Ubuntu 22.04 baseline by default, then collects `//:wheelos_core` outputs and the `pycyber` wheelhouse into a single artifact directory.
+  It runs the Ubuntu 22.04 baseline by default, then collects `//:core_deb` outputs and the `pycyber` wheelhouse into a single artifact directory.
 - CI also uses a narrower top-level build:
   ```bash
   bazel build //cyber
@@ -55,14 +55,12 @@
     --test_output=errors
   ```
 - `//tests/integration_test:examples_regression_tests` is the long-lived example coverage entrypoint. It covers binary payload integrity (including embedded `\0` bytes for the Fast CDR string patch path), 1 writer / N readers fanout, N writers / 1 reader fanin, multi-client service round trips, payload-size pub/sub stress, and service burst matrices. Keep these tests discovery-gated and rely on bounded completion plus low-bar throughput assertions instead of brittle absolute latency checks.
-- Before running built tools or examples from `bazel-bin`, source the runtime environment:
+- Run examples through the assembled product:
   ```bash
-  source scripts/env/runtime.bash
-  ```
-  The README examples then run binaries like:
-  ```bash
-  ./bazel-bin/examples/listener
-  ./bazel-bin/examples/talker
+  bazel build --config=ci //examples:runtime
+  source "$(bazel cquery --config=ci //examples:runtime --output=files)/bin/setup.bash"
+  listener
+  talker
   ```
 - Lint scripts exist under `scripts/lint/`:
   ```bash
