@@ -35,15 +35,23 @@ collect_files() {
   local result_name="$2"
   local -n result="${result_name}"
   local -a paths=()
+  local file_list
+  file_list="$(mktemp)" || return 1
 
   if [[ -n "${DIFF_BASE}" ]]; then
-    git rev-parse --verify "${DIFF_BASE}^{commit}" >/dev/null
-    mapfile -d '' -t paths < <(
-      git diff --name-only --diff-filter=ACMRTUXB -z "${DIFF_BASE}" --
-    )
+    if ! git rev-parse --verify "${DIFF_BASE}^{commit}" >/dev/null ||
+      ! git diff --name-only --diff-filter=ACMRTUXB -z "${DIFF_BASE}" -- >"${file_list}"; then
+      rm -f "${file_list}"
+      return 1
+    fi
   else
-    mapfile -d '' -t paths < <(git ls-files -z)
+    if ! git ls-files -z >"${file_list}"; then
+      rm -f "${file_list}"
+      return 1
+    fi
   fi
+  mapfile -d '' -t paths <"${file_list}"
+  rm -f "${file_list}"
 
   local path
   for path in "${paths[@]}"; do
@@ -153,6 +161,7 @@ parse_args() {
 
 main() {
   parse_args "$@"
+  require_command git
 
   if [[ "${CPP_LINT_FLAG}" -eq 1 ]]; then
     run_cpp_lint

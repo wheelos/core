@@ -708,11 +708,13 @@ esac
         )
 
     def test_downstream_sdk_declares_direct_build_rule_dependencies(self):
+        (self.repo / ".bazelversion").write_text("8.8.1\n", encoding="utf-8")
         self._write_executable(
             "bazel",
             """#!/bin/bash
-grep -q 'bazel_dep(name = "rules_cc", version = "0.0.9")' MODULE.bazel
-grep -q 'bazel_dep(name = "rules_python", version = "0.34.0")' MODULE.bazel
+set -e
+grep -q 'bazel_dep(name = "rules_cc", version = "0.2.26")' MODULE.bazel
+grep -q 'bazel_dep(name = "rules_python", version = "2.4.1")' MODULE.bazel
 grep -q 'python_version = "3.10"' MODULE.bazel
 echo "bazel $*" >> "$CALL_LOG"
 """,

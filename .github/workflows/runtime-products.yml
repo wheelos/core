@@ -63,27 +63,25 @@ jobs:
           restore-keys: runtime-products-${{ runner.arch }}-
       - name: Build isolated validation images
         run: |
-          for stage in build runtime; do
-            docker build --target "$stage" \
-              --build-arg TEST_UID="$(id -u)" --build-arg TEST_GID="$(id -g)" \
-              --build-arg BAZEL_VERSION="$(cat core/.bazelversion)" \
-              -f core/docker/test.dockerfile \
-              -t "runtime-products-$stage:ci" core
-          done
+          cd core
+          CORE_IMAGE_REPO=runtime-products bash docker/build_docker.sh test-cpu
+          CORE_IMAGE_REPO=runtime-products bash docker/build_docker.sh test-runtime
       - name: Build one source graph and test the estimator contract
         run: |
           mkdir -p artifacts _cache _work
-          docker run --rm --user "$(id -u):$(id -g)" \
+          docker run --rm --user 0:0 --entrypoint /bin/bash \
+            --tmpfs "/home/tester:uid=$(id -u),gid=$(id -g),mode=0700" \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" -e HOME=/home/tester \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -e SENSOR_KIT_ROOT=/workspace/sensor -e FAST_LIO2_ROOT=/workspace/fast \
             -e WHEELOS_DEPENDENCIES=/workspace/deps -e BAZEL_CACHE=/workspace/_cache \
-            runtime-products-build:ci \
+            runtime-products:test-x86_64-22.04-cpu /usr/local/bin/core-entrypoint \
             bash /workspace/core/scripts/testing/build_runtime_products.sh \
               /workspace/_work /workspace/artifacts 2>&1 | tee artifacts/build.log
       - name: Apt install and replay with no source or Bazel mounts
         run: |
           bash core/scripts/testing/test_runtime_products.sh \
-            artifacts results runtime-products-runtime:ci
+            artifacts results runtime-products:test-runtime-x86_64-22.04-cpu
       - uses: actions/upload-artifact@v4
         if: always()
         with:

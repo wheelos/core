@@ -1,30 +1,35 @@
 services:
   core-dev:
-    build:
-      context: ..
-      dockerfile: docker/test.dockerfile
-      target: build
-      args:
-        TEST_UID: "${HOST_UID:?Run docker/enter_container.sh}"
-        TEST_GID: "${HOST_GID:?Run docker/enter_container.sh}"
-    image: "wheelos-core-dev-${HOST_UID}-${HOST_GID}:local"
-    user: "${HOST_UID:?Run docker/enter_container.sh}:${HOST_GID:?Run docker/enter_container.sh}"
+    image: "${CORE_IMAGE:?Run docker/enter_container.sh}"
+    user: "0:0"
+    entrypoint: ["/bin/bash", "/usr/local/bin/core-entrypoint"]
+    labels:
+      io.wheelos.core.cache: "${CORE_CACHE_DIR:?Run docker/enter_container.sh}"
+      io.wheelos.core.output: "${CORE_OUTPUT_DIR:?Run docker/enter_container.sh}"
+      io.wheelos.core.gid: "${HOST_GID:?Run docker/enter_container.sh}"
     environment:
+      HOST_UID: "${HOST_UID:?Run docker/enter_container.sh}"
+      HOST_GID: "${HOST_GID:?Run docker/enter_container.sh}"
       HOME: /home/tester
-      PATH: /workspace/scripts/testing:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      PATH: /workspace/scripts/testing:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       PYTHONUSERBASE: /opt/python-userbase
       WHEELOS_ACTIVE_RUNTIME_FILE: /home/tester/.wheelos/active_runtime
     volumes:
       - ..:/workspace
-      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/home:/home/tester
-      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/output:/cache/output
-      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/repository:/cache/repository
-      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/disk:/cache/disk
-      - ${CORE_CACHE_DIR:?Run docker/enter_container.sh}/distdir:/cache/distdir
+      - "${CORE_HOME_DIR:?Run docker/enter_container.sh}:/home/tester"
+      - "${CORE_OUTPUT_DIR:?Run docker/enter_container.sh}:/cache/output"
+      - "${CORE_CACHE_DIR:?Run docker/enter_container.sh}/repository:/cache/repository"
+      - "${CORE_CACHE_DIR:?Run docker/enter_container.sh}/disk:/cache/disk"
+      - "${CORE_CACHE_DIR:?Run docker/enter_container.sh}/distdir:/cache/distdir"
     working_dir: /workspace
     command: ["sleep", "infinity"]
     ipc: private
     shm_size: ${SHM_SIZE:-1g}
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/core-container-initialized"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
     ulimits:
       memlock:
         soft: -1

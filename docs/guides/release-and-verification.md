@@ -31,14 +31,14 @@ test; its absence is not evidence that an external dataset was validated.
 Run as the current non-root user from the checkout:
 
 ```bash
-python3 scripts/testing/container_test.py unit --build-images
+python3 scripts/testing/container_test.py unit
 python3 scripts/testing/container_test.py integration
 python3 scripts/testing/container_test.py package
 python3 scripts/testing/container_test.py e2e
 ```
 
-`docker/test.dockerfile` supplies Ubuntu 22.04 runtime and build targets.
-The builder pins Bazel from `.bazelversion` and verifies it before running.
+`docker/test.dockerfile` supplies Ubuntu 22.04 runtime and test build targets.
+The test builder pins Bazel from `.bazelversion` and verifies it before running.
 Containers use the invoking UID/GID, private IPC, 1 GiB shared memory, unlimited
 memlock and relaxed seccomp for io_uring, without privileged mode or host
 networking. No host IPC resources are removed.
@@ -57,10 +57,15 @@ Cache reuse does not mean a cold build was tested. Bazel output state is
 separate from dependency/action caches. A source snapshot keyed by file contents
 and Git HEAD, index and tags
 keeps generated build files and packaging staging out of the invoking checkout;
-changes during a run cannot silently alter that snapshot. Default image tags include the invoking UID/GID so users do not reuse an image
-with a different account mapping. Images are reused unless missing or
-`--build-images` is requested. Rebuild them after changing the Dockerfile or
-the pinned Bazel version.
+changes during a run cannot silently alter that snapshot. Default test image
+tags are shared across users; containers use the invoking UID/GID at runtime.
+The container bootstraps that identity as root, then drops privileges before
+running tests; custom images must include `/usr/local/bin/core-entrypoint`.
+Images are reused when present; a missing image produces explicit pull
+guidance. Use `--build-images` to build the corresponding native-architecture
+Bake targets locally; CI explicitly builds them from its checkout.
+Rebuild or update the selected image after changing the Dockerfile or the
+pinned Bazel version.
 
 Snapshots are independent local Git clones, including for linked worktrees;
 they do not rely on host Git paths or hard-linked objects. Creation is atomic,

@@ -1,13 +1,17 @@
 # Source build and run
 
-Enter Core's Ubuntu build container from the Core checkout:
+Pull and enter Core's x86_64 Ubuntu 22.04 CPU build container from the Core
+checkout:
 
 ```bash
+docker pull registry.cn-hangzhou.aliyuncs.com/wheelos/core:dev-x86_64-22.04-cpu
 bash docker/enter_container.sh
 ```
 
 The persistent container uses the invoking UID/GID, private IPC and reusable
 caches; entering it again opens another shell in the same IPC namespace.
+The image must be available locally. See [container images](../../docker/README.md)
+for GPU and test selection, image updates and local builds.
 Activate the CPU example product once inside the container:
 
 ```bash

@@ -21,28 +21,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.23.x"
-
-      - name: Install Python lint tools
+      - name: Build test image with Bake
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install black==24.4.2 flake8==7.0.0 isort==5.13.2
+          CORE_IMAGE_REPO=wheelos-core-lint-ci bash docker/build_docker.sh test-cpu
 
-      - name: Install native lint tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y clang-format-14 shellcheck
-          go install github.com/bazelbuild/buildtools/buildifier@v7.1.2
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-
-      - name: Lint changed files
+      - name: Lint changed files in test image
         env:
-          CLANG_FORMAT_CMD: clang-format-14
           LINT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: bash scripts/lint/lint.sh --all --diff "$LINT_BASE"
+        run: |
+          docker run --rm --init --network none --user 0:0 --entrypoint /bin/bash \
+            --tmpfs "/home/tester:uid=$(id -u),gid=$(id -g),mode=0700" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/workspace,readonly" \
+            --workdir /workspace -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e HOME=/home/tester wheelos-core-lint-ci:test-x86_64-22.04-cpu \
+            /usr/local/bin/core-entrypoint bash scripts/lint/lint.sh --all --diff "$LINT_BASE"

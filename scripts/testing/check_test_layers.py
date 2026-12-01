@@ -9,7 +9,7 @@ def inventory(root):
     tests = set()
     suites = {}
     manual = set()
-    for package in ("cyber", "examples", "runtime", "scripts", "tests"):
+    for package in ("cyber", "docker", "examples", "runtime", "scripts", "tests"):
         for path in (root / package).rglob("BUILD"):
             tree = ast.parse(path.read_text())
             prefix = "//" + str(path.parent.relative_to(root))

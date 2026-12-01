@@ -1,4 +1,5 @@
-FROM ubuntu:22.04 AS runtime-base
+ARG BASE_IMAGE=ubuntu:22.04
+FROM ${BASE_IMAGE} AS runtime-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -17,12 +18,13 @@ FROM runtime-base AS runtime
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libatomic1 libgomp1 libpcap0.8 && rm -rf /var/lib/apt/lists/*
+COPY docker/core_entrypoint.sh /usr/local/bin/core-entrypoint
 USER tester
 
-FROM runtime-base AS build
+FROM runtime-base AS build-base
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential cmake ninja-build curl git zip zlib1g-dev patchelf valgrind \
+    build-essential cmake ninja-build curl zip zlib1g-dev patchelf \
     && rm -rf /var/lib/apt/lists/*
 ARG BAZEL_VERSION=8.8.1
 ARG TARGETARCH
@@ -34,3 +36,30 @@ RUN PYTHONUSERBASE=/opt/python-userbase python3 -m pip install --user --no-cache
 RUN printf '\n# Auto-load the last activated WheelOS Core runtime in interactive shells.\nif [ -f /workspace/scripts/env/container_bashrc.sh ]; then\n  . /workspace/scripts/env/container_bashrc.sh\nfi\n' >> /etc/bash.bashrc
 USER tester
 WORKDIR /workspace
+
+FROM build-base AS build
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    clang-format-14 git shellcheck valgrind && rm -rf /var/lib/apt/lists/*
+RUN python3 -m pip install --no-cache-dir \
+    black==24.4.2 flake8==7.0.0 isort==5.13.2
+ARG TARGETARCH
+RUN case "${TARGETARCH}" in \
+      amd64) sha=28285fe7e39ed23dc1a3a525dfcdccbc96c0034ff1d4277905d2672a71b38f13 ;; \
+      arm64) sha=c22a44eee37b8927167ee6ee67573303f4e31171e7ec3a8ea021a6a660040437 ;; \
+      *) echo "Unsupported Buildifier architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL --retry 3 --connect-timeout 20 --max-time 180 \
+      "https://github.com/bazel-contrib/buildtools/releases/download/v7.1.2/buildifier-linux-${TARGETARCH}" \
+      -o /usr/local/bin/buildifier && \
+    echo "${sha}  /usr/local/bin/buildifier" | sha256sum -c - && \
+    chmod +x /usr/local/bin/buildifier
+ENV CLANG_FORMAT_CMD=clang-format-14
+COPY docker/core_entrypoint.sh /usr/local/bin/core-entrypoint
+USER tester
+
+FROM build-base AS dev
+USER root
+COPY docker/core_entrypoint.sh /usr/local/bin/core-entrypoint
+ENTRYPOINT ["/bin/bash", "/usr/local/bin/core-entrypoint"]
+CMD ["sleep", "infinity"]

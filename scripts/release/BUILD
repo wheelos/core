@@ -29,6 +29,7 @@ py_test(
         "check_release_version.py",
         "run_release_acceptance.sh",
         "ubuntu2204_baseline.sh",
+        "validate_downstream_bazel_sdk.sh",
         "validate_runtime_bundle.sh",
     ],
 )

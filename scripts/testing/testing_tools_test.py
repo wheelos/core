@@ -83,6 +83,52 @@ class SnapshotTest(unittest.TestCase):
 
 
 class ContainerTest(unittest.TestCase):
+    def test_test_images_use_the_configured_registry_and_architecture(self):
+        with mock.patch.dict(os.environ, {"CORE_IMAGE_REPO": "candidate"}), mock.patch(
+            "platform.machine", return_value="aarch64"
+        ):
+            args = container_test.parse_args(["all", "--cache-dir", "/tmp/cache"])
+        self.assertEqual("candidate:test-aarch64-22.04-cpu", args.build_image)
+        self.assertEqual("candidate:test-runtime-aarch64-22.04-cpu", args.runtime_image)
+
+    def test_missing_image_requires_an_explicit_pull_or_build(self):
+        args = container_test.parse_args(
+            ["unit", "--build-image", "candidate:test", "--cache-dir", "/tmp/cache"]
+        )
+        with mock.patch.object(
+            container_test.subprocess,
+            "run",
+            return_value=subprocess.CompletedProcess([], 1),
+        ), mock.patch.object(container_test, "run") as build:
+            with self.assertRaisesRegex(SystemExit, "docker pull candidate:test"):
+                container_test.ensure_images(args, {"build"})
+            build.assert_not_called()
+
+    def test_explicit_image_build_does_not_embed_the_host_identity(self):
+        args = container_test.parse_args(
+            [
+                "unit",
+                "--build-images",
+                "--build-image",
+                "candidate:test",
+                "--cache-dir",
+                "/tmp/cache",
+            ]
+        )
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(
+            container_test, "ROOT", Path(directory)
+        ), mock.patch.object(container_test, "run") as build, mock.patch(
+            "platform.machine", return_value="aarch64"
+        ):
+            (Path(directory) / ".bazelversion").write_text("8.8.1\n")
+            container_test.ensure_images(args, {"build", "runtime"})
+        commands = [call.args[0] for call in build.call_args_list]
+        self.assertEqual(["docker", "buildx", "bake"], commands[0][:3])
+        self.assertIn("test-arm64-cpu-u22.tags=candidate:test", commands[0])
+        self.assertEqual("test-arm64-cpu-u22", commands[0][-1])
+        self.assertEqual("test-runtime-arm64-cpu-u22", commands[1][-1])
+        self.assertEqual("8.8.1", build.call_args.kwargs["env"]["BAZEL_VERSION"])
+
     def test_configured_long_duration_cannot_replace_measured_elapsed_time(self):
         with tempfile.TemporaryDirectory() as directory:
             args = container_test.parse_args(
@@ -241,7 +287,9 @@ class ContainerTest(unittest.TestCase):
             command = container_test.docker_command(
                 args, "integration", "case", "build"
             )
-        self.assertIn("1234:5678", command)
+        self.assertIn("HOST_UID=1234", command)
+        self.assertIn("HOST_GID=5678", command)
+        self.assertIn("/usr/local/bin/core-entrypoint", command)
         self.assertIn(
             "type=bind,src=/tmp/existing-repository,dst=/cache/repository",
             command,
@@ -528,7 +576,7 @@ class ContainerEnvScriptsTest(unittest.TestCase):
             subdir.mkdir(parents=True)
             (runtime / "bin").mkdir(parents=True)
             (runtime / "bin" / "setup.bash").write_text(
-                "export WHEELOS_RUNTIME_ROOT=\"$(cd -- \\\"$(dirname -- "
+                'export WHEELOS_RUNTIME_ROOT="$(cd -- \\"$(dirname -- '
                 "'${BASH_SOURCE[0]}')/..\" && pwd -P)\"\n",
                 encoding="utf-8",
             )
@@ -541,8 +589,8 @@ class ContainerEnvScriptsTest(unittest.TestCase):
             fake_bazel.write_text(
                 "#!/usr/bin/env bash\n"
                 "set -euo pipefail\n"
-                "if [[ \"$1\" == \"cquery\" ]]; then\n"
-                "  echo \"bazel-bin/examples/runtime\"\n"
+                'if [[ "$1" == "cquery" ]]; then\n'
+                '  echo "bazel-bin/examples/runtime"\n'
                 "fi\n",
                 encoding="utf-8",
             )

@@ -89,9 +89,17 @@ C++ templates; it does not export the entire runtime dependency graph.
 
 ## Enter the build environment
 
-From the Core checkout, run `bash docker/enter_container.sh`. The Core Ubuntu
-container supplies the build tools and uses the invoking user's UID/GID.
-See [source build and run](docs/guides/source-build-and-run.md).
+From the Core checkout, pull the CPU image and enter:
+
+```bash
+docker pull registry.cn-hangzhou.aliyuncs.com/wheelos/core:dev-x86_64-22.04-cpu
+bash docker/enter_container.sh
+```
+
+The Core Ubuntu container supplies the build tools and uses the invoking
+user's UID/GID. See [container images](docker/README.md) for GPU and test
+containers, updates and local builds, and
+[source build and run](docs/guides/source-build-and-run.md) for examples.
 
 ## Build the project
 

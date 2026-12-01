@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -182,7 +183,9 @@ def docker_command(args, stage, name, image):
         "--network",
         name,
         "--user",
-        f"{os.getuid()}:{os.getgid()}",
+        "0:0",
+        "--entrypoint",
+        "/bin/bash",
         "--ipc=private",
         "--shm-size=1g",
         "--ulimit",
@@ -191,6 +194,10 @@ def docker_command(args, stage, name, image):
         "seccomp=unconfined",
         "--env",
         "HOME=/home/tester",
+        "--env",
+        f"HOST_UID={os.getuid()}",
+        "--env",
+        f"HOST_GID={os.getgid()}",
         "--mount",
         f"type=bind,src={result},dst=/results",
         "--mount",
@@ -213,6 +220,7 @@ def docker_command(args, stage, name, image):
             "--workdir",
             "/tmp",
             image,
+            "/usr/local/bin/core-entrypoint",
             "python3",
             "/cases/installed_runtime_test.py",
             "--artifacts",
@@ -257,6 +265,7 @@ def docker_command(args, stage, name, image):
             "--env",
             f"DIAGNOSTIC_TARGET={args.target or ''}",
             image,
+            "/usr/local/bin/core-entrypoint",
             "bash",
             "scripts/testing/container_stage.sh",
             stage,
@@ -457,14 +466,17 @@ def parse_args(argv=None):
     parser.add_argument("--target", help="Single Bazel target for a diagnostic rerun")
     parser.add_argument("--disk-cache", type=Path)
     parser.add_argument("--distdir", type=Path)
-    identity = f"{os.getuid()}-{os.getgid()}"
+    arch = platform.machine()
+    image_repo = os.environ.get(
+        "CORE_IMAGE_REPO", "registry.cn-hangzhou.aliyuncs.com/wheelos/core"
+    )
+    parser.add_argument("--build-image", default=f"{image_repo}:test-{arch}-22.04-cpu")
     parser.add_argument(
-        "--build-image", default=f"wheelos-core-test-build-{identity}:local"
+        "--runtime-image", default=f"{image_repo}:test-runtime-{arch}-22.04-cpu"
     )
     parser.add_argument(
-        "--runtime-image", default=f"wheelos-core-test-runtime-{identity}:local"
+        "--build-images", action="store_true", help="Explicitly build selected images"
     )
-    parser.add_argument("--build-images", action="store_true")
     parser.add_argument(
         "--wheel-only",
         action="store_true",
@@ -490,6 +502,57 @@ def parse_args(argv=None):
     return args
 
 
+def ensure_images(args, targets):
+    for target in sorted(targets):
+        image = args.runtime_image if target == "runtime" else args.build_image
+        if args.build_images:
+            architecture = {
+                "x86_64": "amd64",
+                "amd64": "amd64",
+                "aarch64": "arm64",
+                "arm64": "arm64",
+            }.get(platform.machine())
+            if architecture is None:
+                raise SystemExit(
+                    f"No test image Bake target for architecture: {platform.machine()}"
+                )
+            role = "test-runtime" if target == "runtime" else "test"
+            bake_target = f"{role}-{architecture}-cpu-u22"
+            run(
+                [
+                    "docker",
+                    "buildx",
+                    "bake",
+                    "-f",
+                    str(ROOT / "docker/docker-bake.hcl"),
+                    "--set",
+                    f"{bake_target}.tags={image}",
+                    bake_target,
+                ],
+                cwd=ROOT,
+                env={
+                    **os.environ,
+                    "BAZEL_VERSION": (ROOT / ".bazelversion").read_text().strip(),
+                },
+            )
+            continue
+        exists = (
+            subprocess.run(
+                ["docker", "image", "inspect", image],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            ).returncode
+            == 0
+        )
+        if not exists:
+            raise SystemExit(
+                f"Image not available locally: {image}\n"
+                f"Pull it explicitly: docker pull {image}\n"
+                "Or build it explicitly with --build-images."
+            )
+
+
 def main(argv=None):
     args = parse_args(argv)
     if os.getuid() == 0:
@@ -506,6 +569,13 @@ def main(argv=None):
         raise SystemExit(
             "Candidate output must not replace a source, home, cache or report root"
         )
+    stages = (
+        ("unit", "integration", "package", "e2e", "perf")
+        if args.stage == "all"
+        else (args.stage,)
+    )
+    targets = {"runtime" if stage == "e2e" else "build" for stage in stages}
+    ensure_images(args, targets)
     for path in (
         args.outdir,
         args.artifacts,
@@ -518,43 +588,6 @@ def main(argv=None):
         args.distdir,
     ):
         path.mkdir(parents=True, exist_ok=True)
-    stages = (
-        ("unit", "integration", "package", "e2e", "perf")
-        if args.stage == "all"
-        else (args.stage,)
-    )
-    targets = {"runtime" if stage == "e2e" else "build" for stage in stages}
-    for target in sorted(targets):
-        image = args.runtime_image if target == "runtime" else args.build_image
-        exists = (
-            subprocess.run(
-                ["docker", "image", "inspect", image],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            ).returncode
-            == 0
-        )
-        if args.build_images or not exists:
-            run(
-                [
-                    "docker",
-                    "build",
-                    "--target",
-                    target,
-                    "--build-arg",
-                    f"TEST_UID={os.getuid()}",
-                    "--build-arg",
-                    f"TEST_GID={os.getgid()}",
-                    "--build-arg",
-                    f"BAZEL_VERSION={(ROOT / '.bazelversion').read_text().strip()}",
-                    "-t",
-                    image,
-                    "-f",
-                    str(ROOT / "docker/test.dockerfile"),
-                    str(ROOT),
-                ]
-            )
     with (args.cache_dir / "build-container.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         args.workspace = prepare_workspace(args.cache_dir)
