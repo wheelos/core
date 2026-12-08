@@ -33,8 +33,7 @@ artifacts.
 - Build and package the complete release artifacts:
 
    ```bash
-   PATH="$PWD/packaging/pycyber/.venv/bin:$PATH" \
-     bash scripts/release/build_release_artifacts.sh --distdir /tmp/cache/
+   bash scripts/release/build_release_artifacts.sh --distdir /tmp/cache/
    ```
 
 - Confirm that `artifacts/release/core/` contains the native package,

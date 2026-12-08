@@ -21,15 +21,14 @@
 import time
 import unittest
 
-from cyber.python.cyber_py3 import cyber
-from cyber.python.cyber_py3 import cyber_time
+from pycyber import cyber, cyber_time
 
 
 class TestTime(unittest.TestCase):
-
     """
     Class for node unit test.
     """
+
     @classmethod
     def setUpClass(cls):
         cyber.init()
@@ -88,5 +87,5 @@ class TestTime(unittest.TestCase):
         self.assertEqual(666, rt3.get_expected_cycle_time().to_nsec())
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

@@ -18,8 +18,7 @@ py_test(
     ],
     data = [
         "bazel",
-        "use-runtime",
-        "//:shell_env_scripts",
+        "build_runtime_products.sh",
     ],
     main = "testing_tools_test.py",
     deps = [":artifacts"],

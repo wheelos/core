@@ -7,8 +7,8 @@
 每迭代纳秒、峰值 RSS（KiB）和累计计数。
 
 ```bash
-bazel build //tests/perf_test:runtime_metrics_hot_path_benchmark
-source scripts/env/runtime.bash
+bazel build //:core //tests/perf_test:runtime_metrics_hot_path_benchmark
+source bazel-bin/core/bin/setup.bash
 ./bazel-bin/tests/perf_test/runtime_metrics_hot_path_benchmark off 10000 100000
 ./bazel-bin/tests/perf_test/runtime_metrics_hot_path_benchmark basic 10000 100000
 ./bazel-bin/tests/perf_test/runtime_metrics_hot_path_benchmark detailed 10000 100000
@@ -31,8 +31,8 @@ transmitter/receiver，**不经过**目前埋点的 Node Writer/Reader，
 Writer -> Reader 回调，以同一个进程内、独立执行的三种模式作对照：
 
 ```bash
-bazel build //tests/perf_test:runtime_metrics_pubsub_benchmark
-source scripts/env/runtime.bash
+bazel build //:core //tests/perf_test:runtime_metrics_pubsub_benchmark
+source bazel-bin/core/bin/setup.bash
 ./bazel-bin/tests/perf_test/runtime_metrics_pubsub_benchmark off 100 1000 1024 1000
 ./bazel-bin/tests/perf_test/runtime_metrics_pubsub_benchmark basic 100 1000 1024 1000
 ./bazel-bin/tests/perf_test/runtime_metrics_pubsub_benchmark detailed 100 1000 1024 1000
@@ -71,7 +71,7 @@ python3 tests/perf_test/runtime_metrics_compare.py \
 31 GiB RAM）上，以未提交工作区（HEAD
 `785baef4e0e7d46d0fb8e90693a32d07a420fea0`）执行
 `bazel build --config=ci //tests/perf_test:runtime_metrics_pubsub_benchmark`，
-`source scripts/env/runtime.bash` 后用上述 compare 脚本分别运行：
+当时使用已移除的旧环境脚本，随后用上述 compare 脚本分别运行：
 
 | 测量消息 / payload / 限速 | off/basic/detailed CPU 中位 (ms) | basic/detailed 相对 off CPU | off/basic/detailed 本地回调 p99 中位 (µs) | off/basic/detailed 峰值 RSS 中位 (MiB) |
 | --- | --- | --- | --- | --- |

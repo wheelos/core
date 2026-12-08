@@ -11,9 +11,9 @@ This guide explains how to record message data and replay it later for debugging
 
 ## Repository references
 
-- `cyber/python/cyber_py3/examples/record.py`
-- `cyber/python/cyber_py3/examples/record_channel_info.py`
-- `cyber/python/cyber_py3/examples/record_trans.py`
+- `examples/pycyber/record.py`
+- `examples/pycyber/record_channel_info.py`
+- `examples/pycyber/record_trans.py`
 - `cyber/tools/cyber_recorder`
 
 ## Record workflow
@@ -21,7 +21,8 @@ This guide explains how to record message data and replay it later for debugging
 Record data from channels using the recorder tool or a Python example.
 
 ```bash
-use-runtime //examples:runtime
+bazel build //examples:robot
+source bazel-bin/examples/robot/bin/setup.bash
 cyber_recorder record --help
 ```
 

@@ -26,7 +26,7 @@
 
 ## Artifact model
 
-- Native packaging is anchored on `//:wheelos_core`.
+- Native packaging is anchored on `//:core_deb`.
 - Native artifact validation and collection use the same `--config=ci` deb
   output; validation must not rebuild or query a different configuration.
 - Python packaging is anchored on Bazel-built extension modules plus staged Python sources and generated protobuf output.

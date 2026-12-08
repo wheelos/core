@@ -67,7 +67,6 @@ BUNDLE_ROOT="$(mktemp -d "$WORKDIR/runtime.XXXXXX")"
 trap 'rm -rf "${BUNDLE_ROOT}"' EXIT
 
 dpkg-deb -x "${DEB}" "${BUNDLE_ROOT}"
-test -f "${BUNDLE_ROOT}/etc/profile.d/wheelos-core.sh"
 # shellcheck source=/dev/null
 source "${BUNDLE_ROOT}/opt/wheelos/core/bin/setup.bash"
 

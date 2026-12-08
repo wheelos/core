@@ -19,10 +19,11 @@ cyber_recorder play --help
 
 ### 1. Load the runtime environment
 
-Inside the Core Ubuntu container:
+Inside the Core Ubuntu container, build and source a runtime:
 
 ```bash
-use-runtime //examples:runtime
+bazel build //:robot
+source bazel-bin/robot/bin/setup.bash
 ```
 
 Installed bundle (already on `PATH` in new login shells, or load full env with):

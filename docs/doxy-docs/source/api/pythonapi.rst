@@ -1,9 +1,9 @@
 
 
-cyber/python/cyber_py3/cyber.py
+cyber/python/pycyber/cyber.py
 ============================
 
-Defined in cyber/python/cyber_py3/cyber.py
+Defined in cyber/python/pycyber/cyber.py
 
 .. doxygenfunction:: cyber_py::cyber::init
    :project: wheelos_core
@@ -45,10 +45,10 @@ Defined in cyber/python/cyber_py3/cyber.py
    :project: wheelos_core
 
 
-cyber/python/cyber_py3/record.py
+cyber/python/pycyber/record.py
 ================================
 
-Defined in cyber/python/cyber_py3/record.py
+Defined in cyber/python/pycyber/record.py
 
 .. doxygenclass:: cyber_py::record::RecordReader
    :members:
@@ -59,10 +59,10 @@ Defined in cyber/python/cyber_py3/record.py
    :project: wheelos_core
 
 
-cyber/python/cyber_py3/cyber_time.py
+cyber/python/pycyber/cyber_time.py
 =================================
 
-Defined in cyber/python/cyber_py3/cyber_time.py
+Defined in cyber/python/pycyber/cyber_time.py
 
 .. doxygenclass:: cyber_py::cyber_time::Duration
    :members:
@@ -77,20 +77,20 @@ Defined in cyber/python/cyber_py3/cyber_time.py
    :project: wheelos_core
 
 
-cyber/python/cyber_py3/cyber_timer.py
+cyber/python/pycyber/cyber_timer.py
 ==================================
 
-Defined in cyber/python/cyber_py3/cyber_timer.py
+Defined in cyber/python/pycyber/cyber_timer.py
 
 .. doxygenclass:: cyber_py::cyber_timer::Timer
    :members:
    :project: wheelos_core
 
 
-cyber/python/cyber_py3/parameter.py
+cyber/python/pycyber/parameter.py
 ===============================
 
-Defined in cyber/python/cyber_py3/parameter.py
+Defined in cyber/python/pycyber/parameter.py
 
 .. doxygenclass:: cyber_py::parameter::Parameter
    :members:

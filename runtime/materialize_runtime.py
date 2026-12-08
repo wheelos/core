@@ -4,21 +4,14 @@
 import argparse
 import hashlib
 import json
+import os
 import posixpath
 import shutil
+import tarfile
 from pathlib import Path, PurePosixPath
 
 PYTHON_COMMANDS = (
     "cyber_launch",
-    "cyber_node",
-    "cyber_channel",
-    "cyber_service",
-)
-COMMANDS = (
-    "mainboard",
-    "cyber_launch",
-    "cyber_recorder",
-    "cyber_monitor",
     "cyber_node",
     "cyber_channel",
     "cyber_service",
@@ -47,103 +40,61 @@ def safe_destination(value):
     return PurePosixPath(value)
 
 
-def _wrapper(name):
-    is_python = name in PYTHON_COMMANDS
-    target = f"{name}.py" if is_python else name
-    return f"""#!/usr/bin/env python3
-import os
-from pathlib import Path
-import sys
-root = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(root / "share/core"))
-from runtime_entry import environment, validate_required
-try:
-    env = environment(root)
-except (OSError, ValueError) as error:
-    sys.exit(f"runtime environment: {{error}}")
-target = root / "bin/{target}"
-if {name!r} == "mainboard":
-    validate_required(root, env)
-argv = [str(target), *sys.argv[1:]]
-if {is_python!r}:
-    argv.insert(0, "python3")
-os.execvpe(argv[0], argv, env)
-"""
-
-
-def _module_wrapper(destination, interpreter=None):
-    python = ""
-    if interpreter:
-        python = f"""
-interpreter = root / {interpreter!r}
-env["PYTHONHOME"] = str(interpreter.parent.parent)
-os.execve(str(interpreter), [str(interpreter), target, *sys.argv[1:]], env)
-"""
-    return f"""#!/usr/bin/env python3
-import os
-from pathlib import Path
-import sys
-depth = {len(PurePosixPath(destination).parts) - 1}
-root = Path(__file__).resolve().parents[depth]
-sys.path.insert(0, str(root / "share/core"))
-from runtime_entry import environment
-try:
-    env = environment(root)
-except (OSError, ValueError) as error:
-    sys.exit(f"runtime environment: {{error}}")
-env["RUNFILES_DIR"] = str(root / {destination + ".runfiles"!r})
-target = str(root / {destination + ".real"!r})
-{python}
-os.execve(target, [target, *sys.argv[1:]], env)
-"""
-
-
 SETUP = """#!/usr/bin/env bash
-_wheelos_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-if ! _wheelos_changes="$(python3 \
-"$_wheelos_root/share/core/runtime_entry.py" --shell-env)"; then
-  unset _wheelos_root _wheelos_changes
-  return 1
-fi
-while IFS= read -r _wheelos_change; do
-  case "$_wheelos_change" in
-    +*) export "${_wheelos_change:1}" ;;
-    -*) unset "${_wheelos_change:1}" ;;
-  esac
-done <<< "$_wheelos_changes"
-export APOLLO_ROOT_DIR="$_wheelos_root" CYBER_PATH="$_wheelos_root"
-export WHEELOS_RUNTIME_ROOT="$_wheelos_root"
-export WHEELOS_ASSET_ROOT="${WHEELOS_ASSET_ROOT-$_wheelos_root/assets}"
-export LD_LIBRARY_PATH="$_wheelos_root/lib"
-if [[ -n "${WHEELOS_RUNTIME_LIBRARY_PATH:-}" ]]; then
-  export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$WHEELOS_RUNTIME_LIBRARY_PATH"
-fi
-export PYTHONPATH="$_wheelos_root/python"
-for _wheelos_python in "$_wheelos_root"/python/*; do
+_wheelos_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || return 1
+_wheelos_old="${WHEELOS_RUNTIME_ROOT:-}"
+_wheelos_strip() {
+  local part result=""
+  local -a parts
+  IFS=: read -r -a parts <<< "$1"
+  for part in "${parts[@]}"; do
+    [[ -n "$part" ]] || continue
+    if [[ -n "$_wheelos_old" &&
+      ( "$part" == "$_wheelos_old" || "$part" == "$_wheelos_old/"* ) ]]; then
+      continue
+    fi
+    result="${result:+$result:}$part"
+  done
+  REPLY="$result"
+}
+_wheelos_strip "${PATH:-}"; PATH="$_wheelos_root/bin${REPLY:+:$REPLY}"
+_wheelos_strip "${LD_LIBRARY_PATH:-}"
+LD_LIBRARY_PATH="$_wheelos_root/lib${REPLY:+:$REPLY}"
+_wheelos_strip "${PYTHONPATH:-}"
+PYTHONPATH="$_wheelos_root/lib/python${REPLY:+:$REPLY}"
+for _wheelos_python in "$_wheelos_root"/lib/python/*; do
   if [[ -d "$_wheelos_python" ]]; then
-    export PYTHONPATH="$PYTHONPATH:$_wheelos_python"
+    PYTHONPATH="$PYTHONPATH:$_wheelos_python"
   fi
 done
 while IFS= read -r _wheelos_python; do
-  export PYTHONPATH="$PYTHONPATH:$_wheelos_root/python/$_wheelos_python"
+  if [[ -n "$_wheelos_python" ]]; then
+    PYTHONPATH="$PYTHONPATH:$_wheelos_root/lib/python/$_wheelos_python"
+  fi
 done < "$_wheelos_root/share/core/python_imports"
-_wheelos_path="$_wheelos_root/bin/commands"
-_wheelos_add_modules() {
-  local LC_ALL=C _wheelos_mod_bin
-  for _wheelos_mod_bin in "$_wheelos_root"/bin/modules/*; do
-    if [[ -d "$_wheelos_mod_bin" ]]; then
-      _wheelos_path="$_wheelos_path:$_wheelos_mod_bin"
+export WHEELOS_RUNTIME_ROOT="$_wheelos_root" PATH LD_LIBRARY_PATH PYTHONPATH
+export CYBER_DOMAIN_ID="${CYBER_DOMAIN_ID:-80}"
+if [[ -z "${TERM:-}" ||
+  ( "$TERM" == dumb && "$(declare -p TERM 2>/dev/null)" != "declare -x "* ) ]]; then
+  TERM=xterm
+fi
+export TERM
+if [[ -z "${TERMINFO+x}" && "$TERM" =~ ^[a-zA-Z0-9_.+-]+$ ]]; then
+  printf -v _wheelos_term_hex '%x' "'${TERM:0:1}"
+  for _wheelos_terminfo in /etc/terminfo /lib/terminfo /usr/share/terminfo; do
+    if [[ -f "$_wheelos_terminfo/${TERM:0:1}/$TERM" ||
+          -f "$_wheelos_terminfo/$_wheelos_term_hex/$TERM" ]]; then
+      export TERMINFO="$_wheelos_terminfo"
+      break
     fi
   done
-}
-_wheelos_add_modules
-unset -f _wheelos_add_modules
-export PATH="$_wheelos_path${PATH:+:$PATH}"
-if [[ "${WHEELOS_CYBER_COMPLETION:-0}" == 1 && $- == *i* ]]; then
-  source "$_wheelos_root/share/core/cyber_tools_auto_complete.bash"
 fi
-unset RUNFILES_DIR RUNFILES_MANIFEST_FILE JAVA_RUNFILES
-unset _wheelos_root _wheelos_python _wheelos_path _wheelos_changes _wheelos_change
+if [[ -z "${GLOG_log_dir:-}" && -z "${GLOG_logtostderr:-}" ]]; then
+  export GLOG_logtostderr=1
+fi
+unset -f _wheelos_strip
+unset _wheelos_root _wheelos_old _wheelos_python REPLY
+unset _wheelos_terminfo _wheelos_term_hex
 """
 
 
@@ -153,66 +104,20 @@ def materialize(manifest, root, mode_manifest=None):
     modules = manifest.get("modules", [])
     if len(set(modules)) != len(modules):
         raise ValueError("duplicate runtime module name")
-    for key in (
-        modules
-        + manifest.get("required_configs", [])
-        + list(manifest.get("required_assets", {}))
-        + manifest.get("python_imports", [])
-    ):
+    for key in modules + manifest.get("python_imports", []):
         safe_destination(key)
-    for key in ("default_dag", "default_launch"):
-        if manifest.get(key):
-            safe_destination(manifest[key])
-    for digest in manifest.get("required_assets", {}).values():
-        if len(digest) != 64 or any(
-            char not in "0123456789abcdefABCDEF" for char in digest
-        ):
-            raise ValueError("required asset digest must be SHA-256 hex")
     generated = {
         "share/core/python_imports": "".join(
             key + "\n" for key in sorted(set(manifest.get("python_imports", [])))
         ),
-        "conf/runtime.json": (
-            json.dumps(
-                {
-                    "modules": manifest.get("modules", []),
-                    "default_dag": manifest.get("default_dag", ""),
-                    "default_launch": manifest.get("default_launch", ""),
-                    "required_assets": manifest.get("required_assets", {}),
-                    "required_configs": manifest.get("required_configs", []),
-                },
-                indent=2,
-            )
-            + "\n"
-        ),
-        "conf/core/runtime.env": Path(__file__).with_name("runtime.env").read_text(),
         "bin/setup.bash": SETUP,
-        "bin/run": (
-            "#!/usr/bin/env python3\n"
-            "from pathlib import Path\n"
-            "import sys\n"
-            "root = Path(__file__).resolve().parents[1]\n"
-            'sys.path.insert(0, str(root / "share/core"))\n'
-            "from runtime_entry import main\n"
-            "main()\n"
-        ),
-        "share/core/runtime_entry.py": Path(__file__)
-        .with_name("runtime_entry.py")
-        .read_text(),
-        "share/core/cyber_tools_auto_complete.bash": (
-            Path(__file__).parent.parent / "cyber/tools/cyber_tools_auto_complete.bash"
-        ).read_text(),
     }
-    if manifest.get("default_dag") and manifest.get("default_launch"):
-        raise ValueError("default_dag and default_launch are mutually exclusive")
-    for name in COMMANDS:
-        generated[f"bin/commands/{name}"] = _wrapper(name)
     executables = manifest.get("executables", [])
     for destination in executables:
         safe_destination(destination)
     copies = {}
     repo_mappings = {}
-    interpreters = {}
+    interpreter_links = {}
     declared = {}
     for source, destination in manifest.get("files", []):
         source = Path(source)
@@ -246,9 +151,7 @@ def materialize(manifest, root, mode_manifest=None):
             source = declared[link_key]
         if ".venv/bin/python" in key and link_key != key:
             # Copies lose the interpreter symlink Python uses to find stdlib.
-            for executable in executables:
-                if key.startswith(executable + ".runfiles/"):
-                    interpreters[executable] = link_key
+            interpreter_links[key] = link_key
         if not source.exists():
             raise FileNotFoundError(f"required runtime input is missing: {source}")
         if source.is_dir():
@@ -312,15 +215,20 @@ def materialize(manifest, root, mode_manifest=None):
     for destination in executables:
         if destination not in copies:
             raise FileNotFoundError(f"required runtime executable: {destination}")
-        real = destination + ".real"
-        if real in copies or real in generated:
-            raise ValueError(f"reserved runtime executable destination: {real}")
-        copies[real] = copies.pop(destination)
-        generated[destination] = _module_wrapper(
-            destination, interpreters.get(destination)
-        )
     keys = set(copies) | set(repo_mappings) | set(generated)
+    standard_directories = (
+        "assets",
+        "assets/models",
+        "bin",
+        "conf",
+        "dag",
+        "launch",
+        "lib",
+        "lib/python",
+    )
     for key in keys:
+        if key in standard_directories:
+            raise ValueError(f"runtime file/directory conflict: {key}")
         for parent in PurePosixPath(key).parents:
             if str(parent) in keys:
                 raise ValueError(f"runtime file/directory conflict: {key}")
@@ -328,7 +236,7 @@ def materialize(manifest, root, mode_manifest=None):
         if not target.resolve().is_relative_to(root.resolve()):
             raise ValueError(f"runtime destination escapes root: {key}")
     root.mkdir(parents=True, exist_ok=True)
-    for directory in ("assets/models", "lib", "python"):
+    for directory in ("assets/models", "bin", "conf", "dag", "launch", "lib/python"):
         (root / directory).mkdir(parents=True, exist_ok=True)
     for key, source in copies.items():
         target = root / key
@@ -336,6 +244,10 @@ def materialize(manifest, root, mode_manifest=None):
         shutil.copy2(source, target)
         data = key.split("/", 1)[0] in DATA_ROOTS
         target.chmod(0o755 if not data and source.stat().st_mode & 0o111 else 0o644)
+    for key, link_key in interpreter_links.items():
+        target = root / key
+        target.unlink()
+        target.symlink_to(os.path.relpath(root / link_key, target.parent))
     for key, mappings in repo_mappings.items():
         target = root / key
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -354,6 +266,10 @@ def materialize(manifest, root, mode_manifest=None):
         target = root / "bin" / name
         if target.is_file():
             target.chmod(target.stat().st_mode | 0o111)
+    for name in PYTHON_COMMANDS:
+        target = root / "bin" / name
+        if target.is_file():
+            target.chmod(target.stat().st_mode | 0o111)
     if mode_manifest is not None:
         Path(mode_manifest).write_text(
             json.dumps(
@@ -362,51 +278,63 @@ def materialize(manifest, root, mode_manifest=None):
         )
 
 
-def package_trees(root, executable_tree, data_tree, mode_manifest=None):
-    """Partition modes because rules_pkg installs each tree with one mode."""
+def archive_tree(root, destination, mode_manifest):
     root = Path(root)
-    if not root.is_dir():
-        raise FileNotFoundError(f"required runtime tree is missing: {root}")
-    executable_tree = Path(executable_tree)
-    data_tree = Path(data_tree)
-    executable_tree.mkdir(parents=True, exist_ok=True)
-    data_tree.mkdir(parents=True, exist_ok=True)
-    executable_keys = (
-        set(json.loads(Path(mode_manifest).read_text()))
-        if mode_manifest is not None
-        else None
+    executable_keys = set(json.loads(Path(mode_manifest).read_text()))
+    standard_directories = (
+        "assets",
+        "bin",
+        "conf",
+        "dag",
+        "launch",
+        "lib",
+        "lib/python",
     )
-    for source in sorted(root.rglob("*")):
-        relative = source.relative_to(root)
-        if source.is_dir():
-            (data_tree / relative).mkdir(parents=True, exist_ok=True)
-            continue
-        executable = (
-            relative.as_posix() in executable_keys
-            if executable_keys is not None
-            else bool(source.stat().st_mode & 0o111)
-        )
-        destination = (executable_tree if executable else data_tree) / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, destination)
-        destination.chmod(0o755 if executable else 0o644)
+    with tarfile.open(destination, "w") as archive:
+        for directory in standard_directories:
+            info = tarfile.TarInfo(directory)
+            info.type = tarfile.DIRTYPE
+            info.mode = 0o755
+            info.mtime = 0
+            archive.addfile(info)
+        for source in sorted(root.rglob("*")):
+            relative = source.relative_to(root).as_posix()
+            if relative in standard_directories and source.is_dir():
+                continue
+            actual_source = source
+            seen = set()
+            while actual_source.is_symlink() and actual_source.readlink().is_absolute():
+                if actual_source in seen:
+                    raise ValueError(f"cyclic archive input: {source}")
+                seen.add(actual_source)
+                actual_source = actual_source.readlink()
+            info = archive.gettarinfo(str(actual_source), arcname=relative)
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            info.mtime = 0
+            if info.isdir():
+                info.mode = 0o755
+            elif info.isfile():
+                info.mode = 0o755 if relative in executable_keys else 0o644
+            if info.isfile():
+                with actual_source.open("rb") as stream:
+                    archive.addfile(info, stream)
+            else:
+                archive.addfile(info)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--package", action="store_true")
+    parser.add_argument("--archive", action="store_true")
     parser.add_argument("--modes", type=Path)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
-    parser.add_argument("data_tree", type=Path, nargs="?")
     args = parser.parse_args()
-    if args.package:
-        if args.data_tree is None:
-            parser.error("--package requires source, executable tree and data tree")
-        package_trees(args.source, args.destination, args.data_tree, args.modes)
+    if args.archive:
+        if args.modes is None:
+            parser.error("--archive requires source, destination and --modes")
+        archive_tree(args.source, args.destination, args.modes)
     else:
-        if args.data_tree is not None:
-            parser.error("unexpected third destination")
         materialize(json.loads(args.source.read_text()), args.destination, args.modes)
 
 

@@ -41,14 +41,15 @@ python3 my_demo.py
 
 ## Option 2: Unified runtime and repository examples
 
-Inside the Core Ubuntu container, activate the CPU example runtime once:
+Inside the Core Ubuntu container, build and source the CPU example runtime:
 
 ```bash
-use-runtime //examples:runtime
+bazel build //examples:robot
+source bazel-bin/examples/robot/bin/setup.bash
 example time
 ```
 
-The repository includes examples under `cyber/python/cyber_py3/examples` for:
+The repository includes examples under `examples/pycyber` for:
 
 - talker
 - listener
@@ -69,14 +70,11 @@ example client
 example parameter
 ```
 
-Legacy `from cyber.python.cyber_py3 import cyber` imports remain supported via
-a compatibility shim during migration.
-
 ## Repository references
 
 - `cyber/python/README.md`
 - `cyber/python/pycyber/`
-- `cyber/python/cyber_py3/examples/*.py`
+- `examples/pycyber/*.py`
 - `packaging/pycyber/README.md`
 
 ## Best practices

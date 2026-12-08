@@ -72,15 +72,15 @@ int main(int argc, char** argv) {
 Build the repository examples with:
 
 ```bash
-bazel build //examples/...
+bazel build //:robot
 ```
 
-Run the binaries from separate terminals after sourcing
-`scripts/env/runtime.bash`:
+Run the binaries from separate terminals after sourcing the runtime:
 
 ```bash
-./bazel-bin/examples/talker
-./bazel-bin/examples/listener
+source bazel-bin/robot/bin/setup.bash
+talker
+listener
 ```
 
 ## Services and clients
@@ -161,7 +161,8 @@ contains a complete BUILD, DAG, launch, and runtime example.
 The timer example can be built and run inside the Core container with:
 
 ```bash
-use-runtime //examples/timer_component_example:runtime
+bazel build //examples/timer_component_example:robot
+source bazel-bin/examples/timer_component_example/robot/bin/setup.bash
 mainboard -d dag/timer_component_example/timer.dag
 ```
 

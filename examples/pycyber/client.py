@@ -18,31 +18,32 @@
 # -*- coding: utf-8 -*-
 """Module for example of listener."""
 
-from pycyber import cyber
+import time
+
 from cyber.proto.unit_test_pb2 import ChatterBenchmark
+from pycyber import cyber
 
 
-def callback(data):
+def test_client_class():
     """
-    Reader message callback.
+    Client send request
     """
-    print("=" * 80)
-    print("py:reader callback msg->:")
-    print(data)
-    print("=" * 80)
+    node = cyber.Node("client_node")
+    client = node.create_client("server_01", ChatterBenchmark, ChatterBenchmark)
+    req = ChatterBenchmark()
+    req.content = "clt:Hello service!"
+    req.seq = 0
+    count = 0
+    while not cyber.is_shutdown():
+        time.sleep(1)
+        count += 1
+        req.seq = count
+        print("-" * 80)
+        response = client.send_request(req)
+        print("get Response [ ", response, " ]")
 
 
-def test_listener_class():
-    """
-    Reader message.
-    """
-    print("=" * 120)
-    test_node = cyber.Node("listener")
-    test_node.create_reader("channel/chatter", ChatterBenchmark, callback)
-    test_node.spin()
-
-
-if __name__ == '__main__':
+if __name__ == "__main__":
     cyber.init()
-    test_listener_class()
+    test_client_class()
     cyber.shutdown()

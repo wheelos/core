@@ -11,8 +11,8 @@ The parameter service is used for runtime configuration and dynamic system setti
 
 ## Python reference
 
-- `cyber/python/cyber_py3/examples/parameter.py`
-- `cyber/python/cyber_py3/parameter.py`
+- `examples/pycyber/parameter.py`
+- `cyber/python/pycyber/parameter.py`
 
 ## Typical workflow
 
@@ -24,7 +24,8 @@ The parameter service is used for runtime configuration and dynamic system setti
 ## Example usage
 
 ```bash
-use-runtime //examples:runtime
+bazel build //examples:robot
+source bazel-bin/examples/robot/bin/setup.bash
 example parameter
 ```
 

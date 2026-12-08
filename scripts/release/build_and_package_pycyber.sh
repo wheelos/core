@@ -20,7 +20,11 @@ while [ $# -gt 0 ]; do
     --skip-build) SKIP_BUILD=true; shift ;;
     --publish) PUBLISH=true; shift ;;
     --outdir) OUTDIR="$2"; shift 2 ;;
-    -h|--help) echo "Usage: $0 [--publish] [--skip-auditwheel] [--skip-validate] [--skip-sdist] [--skip-build] [--outdir DIR]"; exit 0 ;;
+    -h|--help)
+      echo "Usage: $0 [--publish] [--skip-auditwheel] [--skip-validate] [--skip-sdist] [--skip-build] [--outdir DIR]"
+      echo "DIR must not exist or must be empty. Missing tools are installed in a private temporary venv."
+      echo "--skip-build copies the existing packaging/pycyber/staging into a private build directory."
+      exit 0 ;;
     *) echo "Unknown arg: $1"; exit 1 ;;
   esac
 done
@@ -35,9 +39,25 @@ if [ "$PUBLISH" = true ]; then
   VERSION_CHECK_ARGS+=(--publish)
 fi
 python3 scripts/release/check_release_version.py "${VERSION_CHECK_ARGS[@]}" >/dev/null
+CHECK_OUTDIR="$OUTDIR"
+while [[ "$CHECK_OUTDIR" != / && "$CHECK_OUTDIR" == */ ]]; do CHECK_OUTDIR="${CHECK_OUTDIR%/}"; done
+if [ -z "$OUTDIR" ] || [ -L "$CHECK_OUTDIR" ] ||
+   { [ -e "$OUTDIR" ] && { [ ! -d "$OUTDIR" ] || [ -n "$(find "$OUTDIR" -mindepth 1 -maxdepth 1 -print -quit)" ]; }; }; then
+  echo "Output directory must be non-existing or empty (and not a symlink): $OUTDIR" >&2
+  exit 1
+fi
+# Do not place output inside a source staging or tool directory.
+OUTPUT_PATH="$(realpath -m "$OUTDIR")"
+for path in packaging/pycyber/{staging,build,dist,.venv}; do
+  protected="$(realpath -m "$path")"
+  if [[ "$OUTPUT_PATH" == "$protected" || "$OUTPUT_PATH" == "$protected/"* ||
+        "$protected" == "$OUTPUT_PATH/"* ]]; then
+    echo "Output directory overlaps pycyber build directory: $OUTDIR" >&2
+    exit 1
+  fi
+done
 PYTHON_BIN=${PYTHON:-python3}
 PYTHON_BIN="$("$PYTHON_BIN" -c 'import sys; print(sys.executable)')"
-VENV_DIR=packaging/pycyber/.venv
 TARGET_PYTHON_VERSION="$("$PYTHON_BIN" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
 if ! "$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)'; then
   echo "Error: pycyber release requires Python >= 3.8, got $TARGET_PYTHON_VERSION from $PYTHON_BIN" >&2
@@ -58,32 +78,6 @@ if [ "$TARGET_PYTHON_VERSION" != "3.10" ]; then
   echo "Error: pycyber packaging currently requires Python 3.10, got $TARGET_PYTHON_VERSION from $PYTHON_BIN" >&2
   exit 1
 fi
-if [ -x "$VENV_DIR/bin/python" ]; then
-  if ! "$VENV_DIR/bin/python" -c 'import sys; print(sys.executable)' >/dev/null 2>&1; then
-    rm -rf "$VENV_DIR"
-  else
-    VENV_PYTHON_VERSION="$("$VENV_DIR/bin/python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
-    if [ "$VENV_PYTHON_VERSION" != "$TARGET_PYTHON_VERSION" ]; then
-      rm -rf "$VENV_DIR"
-    fi
-  fi
-fi
-if [ ! -x "$VENV_DIR/bin/python" ]; then
-  echo "Creating pycyber build virtual environment at $VENV_DIR"
-    rm -rf "$VENV_DIR"
-    "$PYTHON_BIN" -m venv "$VENV_DIR"
-fi
-if ! "$VENV_DIR/bin/python" -c 'import sys; print(sys.executable)' >/dev/null 2>&1; then
-    rm -rf "$VENV_DIR"
-    echo "Recreating pycyber build virtual environment at $VENV_DIR"
-    "$PYTHON_BIN" -m venv "$VENV_DIR"
-fi
-PYTHON_BIN="$REPO_ROOT/$VENV_DIR/bin/python"
-echo "Using Python interpreter: $PYTHON_BIN"
-
-echo "Fetching tags from origin..."
-git fetch --tags --prune origin || true
-
 # Keep Python artifacts on the same release line as the Bzlmod module and
 # native runtime. Untagged commits are deliberately marked as prereleases.
 VERSION="$(python3 scripts/release/check_release_version.py \
@@ -91,37 +85,100 @@ VERSION="$(python3 scripts/release/check_release_version.py \
 echo "Detected pycyber version: $VERSION"
 export SETUPTOOLS_SCM_PRETEND_VERSION="$VERSION"
 
-# Ensure Python build tools are available
-echo "Installing/ensuring Python build tools (build, auditwheel, twine, setuptools_scm)..."
-"$PYTHON_BIN" -m pip install --upgrade pip
-"$PYTHON_BIN" -m pip install --upgrade build auditwheel twine setuptools_scm 'patchelf>=0.14.5'
+WHEELHOUSE_DIR="$OUTDIR"
+mkdir -p "$WHEELHOUSE_DIR"
+WORK_DIR="$OUTPUT_PATH/.pycyber-build-$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+(umask 077 && mkdir -- "$WORK_DIR")
+cleanup_workdir() {
+  local status="$1"
+  trap - EXIT
+  if ! rm -rf -- "$WORK_DIR"; then
+    echo "Failed to clean private build directory: $WORK_DIR" >&2
+    status=1
+  fi
+  exit "$status"
+}
+trap 'cleanup_workdir "$?"' EXIT
 
-# Check patchelf on Linux for auditwheel
-if [ "$(uname -s)" = "Linux" ]; then
+# Use the supplied tools unchanged. A clean host can bootstrap missing tools
+# into a private venv, without upgrading the host or already installed tools.
+patchelf_compatible() {
+  local version major minor patch
   if ! command -v patchelf >/dev/null 2>&1; then
-    echo "Warning: patchelf not found. Install it (e.g. apt-get install -y patchelf) for auditwheel to patch RPATHs." >&2
+    echo "patchelf not found; version >= 0.14.5 is required" >&2
+    return 1
+  fi
+  if ! version="$(patchelf --version 2>/dev/null)"; then
+    echo "Cannot determine patchelf version; version >= 0.14.5 is required" >&2
+    return 1
+  fi
+  if [[ ! "$version" =~ ^patchelf[[:space:]]+([0-9]{1,6})\.([0-9]{1,6})\.([0-9]{1,6})[[:space:]]*$ ]]; then
+    echo "Invalid patchelf version: $version; version >= 0.14.5 is required" >&2
+    return 1
+  fi
+  major=$((10#${BASH_REMATCH[1]}))
+  minor=$((10#${BASH_REMATCH[2]}))
+  patch=$((10#${BASH_REMATCH[3]}))
+  if (( major == 0 && (minor < 14 || (minor == 14 && patch < 5)) )); then
+    echo "Incompatible $version; version >= 0.14.5 is required" >&2
+    return 1
+  fi
+}
+
+missing_tools() {
+  MISSING_TOOLS=()
+  for module in build twine setuptools_scm; do
+    "$PYTHON_BIN" -c "import $module" >/dev/null 2>&1 || MISSING_TOOLS+=("$module")
+  done
+  if [ "$SKIP_AUDITWHEEL" = false ] && [ "$(uname -s)" = "Linux" ]; then
+    "$PYTHON_BIN" -c 'import auditwheel' >/dev/null 2>&1 || MISSING_TOOLS+=(auditwheel)
+    patchelf_compatible || MISSING_TOOLS+=('patchelf>=0.14.5')
+  fi
+}
+missing_tools
+if [ "${#MISSING_TOOLS[@]}" -gt 0 ]; then
+  VENV_DIR="$WORK_DIR/venv"
+  echo "Creating private pycyber build virtual environment at $VENV_DIR"
+  "$PYTHON_BIN" -m venv --system-site-packages "$VENV_DIR"
+  if [ ! -x "$VENV_DIR/bin/python" ] ||
+     ! "$VENV_DIR/bin/python" -c 'import sys; raise SystemExit(sys.version_info[:2] != (3, 10))'; then
+    echo "Error: $VENV_DIR is not a usable Python 3.10 virtual environment" >&2
+    exit 1
+  fi
+  PYTHON_BIN="$VENV_DIR/bin/python"
+  export PATH="$VENV_DIR/bin:$PATH"
+  missing_tools
+  if [ "${#MISSING_TOOLS[@]}" -gt 0 ]; then
+    echo "Installing missing pycyber build tools into $VENV_DIR: ${MISSING_TOOLS[*]}"
+    (unset PIP_ROOT; "$PYTHON_BIN" -m pip install --no-user --ignore-installed \
+      --prefix "$VENV_DIR" "${MISSING_TOOLS[@]}")
+    missing_tools
+    if [ "${#MISSING_TOOLS[@]}" -gt 0 ]; then
+      echo "Error: pycyber build tools still missing: ${MISSING_TOOLS[*]}" >&2
+      exit 1
+    fi
   fi
 fi
+echo "Using Python interpreter: $PYTHON_BIN"
 
-STAGING_DIR=packaging/pycyber/staging
-BUILD_DIR=packaging/pycyber/build
-DIST_DIR=packaging/pycyber/dist
-WHEELHOUSE_DIR="$OUTDIR"
-
-# Clean previous outputs. --skip-build intentionally reuses an existing staged
-# package, so it must not remove STAGING_DIR.
-if [ "$SKIP_BUILD" = false ]; then
-  rm -rf "$STAGING_DIR"
-fi
-rm -rf "$BUILD_DIR" "$DIST_DIR" "$WHEELHOUSE_DIR"
-mkdir -p "$DIST_DIR" "$WHEELHOUSE_DIR"
+PROJECT_DIR="$WORK_DIR/project"
+DIST_DIR="$WORK_DIR/dist"
+mkdir -p "$PROJECT_DIR" "$DIST_DIR"
+cp -- packaging/pycyber/{pyproject.toml,setup.py,README.md} "$PROJECT_DIR/"
 
 # Stage package (generates staging/src/pycyber)
 if [ "$SKIP_BUILD" = false ]; then
   echo "Staging pycyber package (this may run bazel build)..."
-  "$PYTHON_BIN" scripts/release/build_pycyber.py || { echo "Staging failed" >&2; exit 1; }
+  "$PYTHON_BIN" scripts/release/build_pycyber.py \
+    --staging-dir "$PROJECT_DIR/staging"
 else
-  echo "Skipping staging (--skip-build)"
+  if [ ! -d packaging/pycyber/staging/src/pycyber ]; then
+    echo "Error: --skip-build requires packaging/pycyber/staging/src/pycyber" >&2
+    exit 1
+  fi
+  echo "Copying existing staging (--skip-build)"
+  mkdir -p "$PROJECT_DIR/staging"
+  cp -RL -- packaging/pycyber/staging/. "$PROJECT_DIR/staging/"
 fi
 
 # Build wheel (and sdist unless skipped)
@@ -130,8 +187,8 @@ if [ "$SKIP_SDIST" = false ]; then
   BUILD_ARGS=(--sdist --wheel)
 fi
 
-echo "Running: $PYTHON_BIN -m build ${BUILD_ARGS[*]} --outdir $DIST_DIR packaging/pycyber"
-"$PYTHON_BIN" -m build "${BUILD_ARGS[@]}" --outdir "$DIST_DIR" packaging/pycyber || { echo "Build failed" >&2; exit 1; }
+echo "Running: $PYTHON_BIN -m build ${BUILD_ARGS[*]} --outdir $DIST_DIR $PROJECT_DIR"
+"$PYTHON_BIN" -m build "${BUILD_ARGS[@]}" --outdir "$DIST_DIR" "$PROJECT_DIR" || { echo "Build failed" >&2; exit 1; }
 
 shopt -s nullglob
 DIST_WHEELS=("$DIST_DIR"/*.whl)
@@ -144,21 +201,31 @@ fi
 if [ "$SKIP_AUDITWHEEL" = false ] && [ "$(uname -s)" = "Linux" ]; then
   echo "Running auditwheel repair for Linux wheels..."
   for whl in "${DIST_WHEELS[@]}"; do
+    REPAIRED_WHEELS=("$WHEELHOUSE_DIR"/*.whl)
+    repaired_count=${#REPAIRED_WHEELS[@]}
     echo "Repairing $whl"
-    PATH="$REPO_ROOT/$VENV_DIR/bin:$PATH" "$PYTHON_BIN" -m auditwheel repair "$whl" -w "$WHEELHOUSE_DIR" || { echo "auditwheel repair failed for $whl" >&2; exit 1; }
+    "$PYTHON_BIN" -m auditwheel repair "$whl" -w "$WHEELHOUSE_DIR" || { echo "auditwheel repair failed for $whl" >&2; exit 1; }
+    REPAIRED_WHEELS=("$WHEELHOUSE_DIR"/*.whl)
+    if [ "${#REPAIRED_WHEELS[@]}" -le "$repaired_count" ]; then
+      echo "auditwheel produced no repaired wheels for $whl in $WHEELHOUSE_DIR" >&2
+      exit 1
+    fi
   done
-  REPAIRED_WHEELS=("$WHEELHOUSE_DIR"/*.whl)
-  if [ ${#REPAIRED_WHEELS[@]} -eq 0 ]; then
-    echo "No wheels were repaired; copying built wheels to wheelhouse"
-    cp "${DIST_WHEELS[@]}" "$WHEELHOUSE_DIR"/
-  fi
 else
-  echo "Skipping auditwheel (not requested or not available). Copying built wheels to wheelhouse"
+  if [ "$SKIP_AUDITWHEEL" = false ]; then
+    echo "auditwheel repair requires Linux; pass --skip-auditwheel to skip explicitly" >&2
+    exit 1
+  fi
+  echo "Skipping auditwheel (--skip-auditwheel). Copying built wheels to wheelhouse"
   cp "${DIST_WHEELS[@]}" "$WHEELHOUSE_DIR"/
 fi
 
 # Copy sdist to wheelhouse if present
 DIST_SDISTS=("$DIST_DIR"/*.tar.gz)
+if [ "$SKIP_SDIST" = false ] && [ "${#DIST_SDISTS[@]}" -eq 0 ]; then
+  echo "No sdist was produced in $DIST_DIR" >&2
+  exit 1
+fi
 if [ ${#DIST_SDISTS[@]} -gt 0 ]; then
   cp "${DIST_SDISTS[@]}" "$WHEELHOUSE_DIR"/
 fi
@@ -197,22 +264,21 @@ if [ "$SKIP_VALIDATE" = false ]; then
   CORE_RUNTIME="$(realpath "$(bazel cquery --config=ci //:core --output=files)")"
   BAZEL_TEST_ENV_ARGS+=("--test_env=WHEELOS_RUNTIME_ROOT=$CORE_RUNTIME")
   bazel test --config=ci "${BAZEL_TEST_ENV_ARGS[@]}" \
-    //cyber/python/cyber_py3/examples:examples_smoke_test \
+    //examples/pycyber:examples_smoke_test \
     --test_output=errors || { echo "Example smoke test failed" >&2; exit 1; }
 else
   echo "Skipping validation (--skip-validate)"
 fi
 
 # Create SHA256SUMS
-if command -v sha256sum >/dev/null 2>&1; then
-  echo "Creating SHA256SUMS in $WHEELHOUSE_DIR"
-  (cd "$WHEELHOUSE_DIR" && sha256sum ./* > SHA256SUMS) || true
-else
-  echo "sha256sum not found - skipping SHA256SUMS generation"
+echo "Creating SHA256SUMS in $WHEELHOUSE_DIR"
+if ! (cd "$WHEELHOUSE_DIR" && sha256sum -- ./*.whl ./*.tar.gz > SHA256SUMS); then
+  echo "Failed to generate pycyber SHA256SUMS" >&2
+  exit 1
 fi
 
 echo "Build and validation finished successfully. Artifacts are in: $WHEELHOUSE_DIR"
-echo "To upload to PyPI: $PYTHON_BIN -m twine upload $WHEELHOUSE_DIR/*.whl $WHEELHOUSE_DIR/*.tar.gz"
-echo "To upload to TestPyPI: $PYTHON_BIN -m twine upload --repository testpypi $WHEELHOUSE_DIR/*.whl $WHEELHOUSE_DIR/*.tar.gz"
+echo "With twine installed, upload to PyPI: python3 -m twine upload $WHEELHOUSE_DIR/*.whl $WHEELHOUSE_DIR/*.tar.gz"
+echo "To upload to TestPyPI: python3 -m twine upload --repository testpypi $WHEELHOUSE_DIR/*.whl $WHEELHOUSE_DIR/*.tar.gz"
 
-exit 0
+cleanup_workdir 0

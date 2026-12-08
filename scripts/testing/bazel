@@ -19,8 +19,7 @@ if [ -n "${WHEELOS_RUNTIME_ROOT:-}" ]; then
   unset _clean_path _old_ifs _p
 fi
 unset LD_LIBRARY_PATH PYTHONPATH PYTHONHOME RUNFILES_DIR RUNFILES_MANIFEST_FILE \
-  JAVA_RUNFILES APOLLO_ROOT_DIR CYBER_PATH WHEELOS_RUNTIME_ROOT \
-  WHEELOS_ASSET_ROOT WHEELOS_CONFIG_ROOT WHEELOS_RUNTIME_LIBRARY_PATH
+  JAVA_RUNFILES APOLLO_ROOT_DIR CYBER_PATH WHEELOS_RUNTIME_ROOT
 BAZELRC_ARGS=(--bazelrc=/workspace/scripts/testing/container.bazelrc)
 if [[ "${PWD}" == /workspace || "${PWD}" == /workspace/* ]]; then
   BAZELRC_ARGS=(--bazelrc=/workspace/.bazelrc "${BAZELRC_ARGS[@]}")

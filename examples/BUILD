@@ -1,13 +1,18 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_cuda//cuda:defs.bzl", "cuda_library", "requires_cuda")
 load("@rules_python//python:defs.bzl", "py_test")
-load("//runtime:product.bzl", "runtime_product")
-load("//runtime:runtime.bzl", "runtime_module")
+load("//cyber:runtime.bzl", "cyber_module", "cyber_runtime")
 
 package(default_visibility = ["//visibility:public"])
 
-runtime_module(
-    name = "examples",
+cyber_module(
+    name = "robot_launch",
+    launches = ["robot.launch"],
+    module_name = "robot",
+)
+
+cyber_module(
+    name = "native_examples",
     executables = [
         ":listener",
         ":listener_fb",
@@ -17,26 +22,72 @@ runtime_module(
         ":talker",
         ":talker_fb",
     ],
+    module_name = "examples",
 )
 
-runtime_module(
-    name = "python_examples",
-    executables = ["//cyber/python/cyber_py3/examples:example"],
+cyber_module(
+    name = "native_python_examples",
+    executables = ["//examples/pycyber:example"],
+    module_name = "python_examples",
 )
 
-runtime_product(
-    name = "runtime",
-    default_launch = "launch/common_component_example/common.launch",
+cyber_runtime(
+    name = "robot",
     modules = [
-        ":examples",
-        ":python_examples",
-        "//examples/common_component_example",
-        "//examples/timer_component_example",
-        "//examples/record_play",
+        ":native_examples",
+        ":native_python_examples",
+        ":robot_launch",
+        "//examples/common_component_example:native_module",
+        "//examples/record_play:native_module",
+        "//examples/timer_component_example:native_module",
     ],
 )
 
-runtime_module(
+py_test(
+    name = "native_runtime_test",
+    size = "medium",
+    srcs = ["native_runtime_test.py"],
+    args = ["$(rootpath :robot)"],
+    data = [":robot"],
+)
+
+py_test(
+    name = "native_delivery_test",
+    size = "large",
+    srcs = [
+        "native_delivery_test.py",
+        "native_runtime_test.py",
+    ],
+    args = [
+        "$(rootpath //:robot_tar)",
+        "$(rootpath //:robot_deb)",
+        "$(rootpath //:core_deb)",
+    ],
+    data = [
+        "//:core_deb",
+        "//:robot_deb",
+        "//:robot_tar",
+    ],
+    main = "native_delivery_test.py",
+    tags = ["manual"],
+)
+
+test_suite(
+    name = "native_acceptance_tests",
+    tags = ["manual"],
+    tests = [
+        ":native_delivery_test",
+        ":native_runtime_test",
+        ":runtime_smoke_test",
+        "//cyber/tools/cyber_launch:cyber_launch_test",
+        "//runtime:materialize_runtime_test",
+        "//runtime:runtime_monitor_test",
+        "//scripts/release:release_scripts_test",
+        "//tests/e2e:harness_test",
+    ],
+)
+
+cyber_module(
     name = "gpu_examples",
     executables = [
         ":gpu_inference_listener",
@@ -46,7 +97,7 @@ runtime_module(
     ],
 )
 
-runtime_product(
+cyber_runtime(
     name = "gpu_runtime",
     modules = [":gpu_examples"],
 )
@@ -68,18 +119,22 @@ py_test(
     name = "runtime_smoke_test",
     size = "medium",
     srcs = ["runtime_smoke_test.py"],
-    args = ["$(rootpath :runtime)"],
-    data = [":runtime"],
+    args = ["$(rootpath //:robot_tar)"],
+    data = ["//:robot_tar"],
 )
 
 py_test(
     name = "runtime_delivery_test",
     size = "large",
     srcs = ["runtime_delivery_test.py"],
+    args = [
+        "$(rootpath //:robot_tar)",
+        "$(rootpath //:robot_deb)",
+    ],
     data = [
         "runtime_smoke_test.py",
-        ":runtime_install",
-        ":runtime_package",
+        "//:robot_deb",
+        "//:robot_tar",
     ],
     tags = ["manual"],
 )

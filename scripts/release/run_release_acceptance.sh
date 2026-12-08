@@ -18,6 +18,7 @@ while [ "$#" -gt 0 ]; do
     --skip-auditwheel) SKIP_AUDITWHEEL=true; shift ;;
     -h|--help)
       echo "Usage: $0 [--outdir DIR] [--distdir DIR] [--stage all|1|2|3|packaging|runtime|perf] [--quick] [--skip-baseline] [--skip-auditwheel]"
+      echo "DIR must not exist or must be empty."
       exit 0
       ;;
     *)
@@ -37,6 +38,13 @@ esac
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
+CHECK_OUTDIR="$OUTDIR"
+while [[ "$CHECK_OUTDIR" != / && "$CHECK_OUTDIR" == */ ]]; do CHECK_OUTDIR="${CHECK_OUTDIR%/}"; done
+if [ -z "$OUTDIR" ] || [ -L "$CHECK_OUTDIR" ] ||
+   { [ -e "$OUTDIR" ] && { [ ! -d "$OUTDIR" ] || [ -n "$(find "$OUTDIR" -mindepth 1 -maxdepth 1 -print -quit)" ]; }; }; then
+  echo "Output directory must be non-existing or empty (and not a symlink): $OUTDIR" >&2
+  exit 1
+fi
 mkdir -p "$OUTDIR"
 OUTDIR="$(cd "$OUTDIR" && pwd)"
 
@@ -45,7 +53,7 @@ REPORT_JSON="$OUTDIR/report.json"
 RESULTS_FILE="$OUTDIR/.stage-results.jsonl"
 START_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 GIT_SHA="$(git rev-parse HEAD)"
-BAZEL_VERSION="$(bazel --version 2>/dev/null || echo unknown)"
+BAZEL_VERSION="$(bazel --version)"
 RUNTIME_MATRIX_COMPLETED=false
 AUDITWHEEL_SKIPPED=false
 FIXTURE_PREPARED=false
@@ -117,7 +125,7 @@ finalize_report() {
     overall_status="partial"
   fi
 
-  python3 - \
+  if ! python3 - \
     "$RESULTS_FILE" "$REPORT_JSON" "$START_TIME" "$end_time" \
     "$GIT_SHA" "$BAZEL_VERSION" "$STAGE" "$QUICK" "$SKIP_BASELINE" \
     "$SKIP_AUDITWHEEL" \
@@ -193,8 +201,12 @@ with open(report_path, "w", encoding="utf-8") as output:
     json.dump(report, output, indent=2, sort_keys=True)
     output.write("\n")
 PY
+  then
+    echo "Failed to write acceptance JSON report: $REPORT_JSON" >&2
+    exit 1
+  fi
 
-  {
+  if ! {
     echo ""
     echo "## Summary"
     echo "- **Finished at:** \`$end_time\`"
@@ -206,10 +218,15 @@ PY
       echo "- **Overall Status:** **ACCEPTANCE FAILED OR PARTIAL**"
       echo "- **Exit Code:** \`$exit_code\`"
     fi
-  } >> "$SUMMARY_FILE"
+  } >> "$SUMMARY_FILE"; then
+    echo "Failed to write acceptance summary: $SUMMARY_FILE" >&2
+    exit 1
+  fi
 
-  rm -f "$RESULTS_FILE"
-  rm -f "$REPO_ROOT"/*.INFO "$REPO_ROOT"/*.log.INFO.* "$REPO_ROOT"/test.record >/dev/null 2>&1 || true
+  if ! rm -f "$RESULTS_FILE"; then
+    echo "Failed to remove intermediate results: $RESULTS_FILE" >&2
+    exit 1
+  fi
   echo "Summary report: $SUMMARY_FILE"
   echo "JSON report: $REPORT_JSON"
   exit "$exit_code"
@@ -330,10 +347,10 @@ run_part1_packaging() {
   mkdir -p "$test_sysroot"
   dpkg-deb -x "$deb_file" "$test_sysroot"
   if [ -f "$test_sysroot/opt/wheelos/core/bin/setup.bash" ] &&
-     [ -x "$test_sysroot/opt/wheelos/core/bin/commands/mainboard" ] &&
-     [ -x "$test_sysroot/opt/wheelos/core/bin/commands/cyber_recorder" ] &&
-     [ -x "$test_sysroot/opt/wheelos/core/bin/commands/cyber_monitor" ] &&
-     [ -x "$test_sysroot/opt/wheelos/core/bin/commands/cyber_launch" ]; then
+     [ -x "$test_sysroot/opt/wheelos/core/bin/mainboard" ] &&
+     [ -x "$test_sysroot/opt/wheelos/core/bin/cyber_recorder" ] &&
+     [ -x "$test_sysroot/opt/wheelos/core/bin/cyber_monitor" ] &&
+     [ -x "$test_sysroot/opt/wheelos/core/bin/cyber_launch" ]; then
     record_result "Part 1" "Native Package Install" \
       "dpkg-deb extraction & setup.bash" "PASS" "Binaries and setup.bash validated"
   else
@@ -352,7 +369,6 @@ run_part1_packaging() {
   local py_venv="$OUTDIR/work/pycyber-venv"
   rm -rf "$py_venv"
   python3 -m venv "$py_venv"
-  "$py_venv/bin/pip" install --upgrade pip >/dev/null 2>&1
   "$py_venv/bin/pip" install "$whl_file" >/dev/null
   "$py_venv/bin/python" -c \
     "import pycyber; from pycyber import cyber, record; from pycyber.proto import record_pb2"

@@ -9,8 +9,6 @@ import unittest
 import uuid
 from pathlib import Path
 
-from runtime import runtime_entry
-
 
 class RuntimeLibraryTest(unittest.TestCase):
     def test_python_executable_external_runfiles_are_relocatable(self):
@@ -18,10 +16,18 @@ class RuntimeLibraryTest(unittest.TestCase):
         directory.mkdir()
         self.addCleanup(shutil.rmtree, directory)
         root = directory / "relocated runtime"
-        shutil.copytree(Path(__file__).parent / "fixture_layout", root)
+        shutil.copytree(Path(__file__).parent / "fixture_layout", root, symlinks=True)
+        for path, _, _ in os.walk(root):
+            Path(path).chmod(0o755)
         result = subprocess.run(
-            [str(root / "bin/modules/example/fixture_diagnose"), "space argument"],
-            env=dict(os.environ, LD_LIBRARY_PATH="/not/a/build/cache"),
+            [
+                "bash",
+                "-c",
+                'source "$1/bin/setup.bash"; fixture_diagnose "space argument"',
+                "test",
+                str(root),
+            ],
+            env={"PATH": os.environ["PATH"], "LD_LIBRARY_PATH": "/not/a/build/cache"},
             capture_output=True,
             text=True,
             check=False,
@@ -34,21 +40,24 @@ class RuntimeLibraryTest(unittest.TestCase):
         directory.mkdir()
         self.addCleanup(shutil.rmtree, directory)
         root = directory / "relocated runtime"
-        shutil.copytree(Path(__file__).parent / "fixture_layout", root)
+        shutil.copytree(Path(__file__).parent / "fixture_layout", root, symlinks=True)
+        for path, _, _ in os.walk(root):
+            Path(path).chmod(0o755)
         self.assertTrue((root / "lib/libfixture_dependency.so").is_file())
-        environment = runtime_entry.environment(
-            root, dict(os.environ, LD_LIBRARY_PATH="/not/a/build/cache")
-        )
         result = subprocess.run(
             [
-                sys.executable,
+                "bash",
                 "-c",
+                'source "$1/bin/setup.bash"; exec "$2" -c "$3" "$4"',
+                "test",
+                str(root),
+                sys.executable,
                 "import ctypes, sys; "
                 "library = ctypes.CDLL(sys.argv[1]); "
                 "sys.exit(0 if library.runtime_component_value() == 7 else 1)",
-                str(root / "lib/components/example/libfixture_component.so"),
+                str(root / "lib/libfixture_component.so"),
             ],
-            env=environment,
+            env={"PATH": os.environ["PATH"], "LD_LIBRARY_PATH": "/not/a/build/cache"},
             capture_output=True,
             text=True,
             check=False,

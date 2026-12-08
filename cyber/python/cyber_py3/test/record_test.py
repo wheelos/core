@@ -20,9 +20,9 @@
 
 import unittest
 
-from cyber.proto import record_pb2
-from cyber.python.cyber_py3 import record
+from pycyber import record
 
+from cyber.proto import record_pb2
 
 TEST_RECORD_FILE = "/tmp/test02.record"
 CHAN_1 = "channel/chatter"
@@ -33,7 +33,6 @@ TIME = 999
 
 
 class TestRecord(unittest.TestCase):
-
     """
     Class for record unit test.
     """
@@ -79,5 +78,5 @@ class TestRecord(unittest.TestCase):
             self.assertEqual(MSG_TYPE, fread.get_messagetype(channelname))
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

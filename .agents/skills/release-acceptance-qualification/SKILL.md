@@ -107,7 +107,7 @@ Python record success may have used synchronous fallback.
 
 1. **Python Examples Smoke Test:**
    ```bash
-   bazel test --config=ci //cyber/python/cyber_py3/examples:examples_smoke_test --test_output=errors
+   bazel test --config=ci //examples/pycyber:examples_smoke_test --test_output=errors
    ```
 
 2. **C++ Examples & Regression Suite:**

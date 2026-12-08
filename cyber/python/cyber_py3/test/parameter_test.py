@@ -18,21 +18,18 @@
 # -*- coding: utf-8 -*-
 """Module for test node."""
 
-import time
 import unittest
 
-from cyber.python.cyber_py3 import cyber
-from cyber.python.cyber_py3 import parameter
-
+from pycyber import cyber, parameter
 
 PARAM_SERVICE_NAME = "global_parameter_service"
 
 
 class TestParams(unittest.TestCase):
-
     """
     Class for node unit test.
     """
+
     @classmethod
     def setUpClass(cls):
         cyber.init()
@@ -50,7 +47,7 @@ class TestParams(unittest.TestCase):
         srv = parameter.ParameterServer(test_node)
 
         node_handle = cyber.Node("service_client_node")
-        clt = parameter.ParameterClient(test_node, PARAM_SERVICE_NAME)
+        clt = parameter.ParameterClient(node_handle, PARAM_SERVICE_NAME)
         clt.set_parameter(param1)
         clt.set_parameter(param2)
         clt.set_parameter(param3)
@@ -61,5 +58,5 @@ class TestParams(unittest.TestCase):
         self.assertEqual(3, len(param_list))
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

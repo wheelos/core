@@ -16,34 +16,38 @@
 # limitations under the License.
 # ****************************************************************************
 # -*- coding: utf-8 -*-
-"""Module for example of listener."""
+"""Module for example of talker."""
 
 import time
 
-from pycyber import cyber
 from cyber.proto.unit_test_pb2 import ChatterBenchmark
+from pycyber import cyber
 
 
-def test_client_class():
+def test_talker_class():
     """
-    Client send request
+    Test talker.
     """
-    node = cyber.Node("client_node")
-    client = node.create_client("server_01", ChatterBenchmark, ChatterBenchmark)
-    req = ChatterBenchmark()
-    req.content = "clt:Hello service!"
-    req.seq = 0
-    count = 0
+    msg = ChatterBenchmark()
+    msg.content = "py:talker:send Alex!"
+    msg.stamp = 9999
+    msg.seq = 0
+    print(msg)
+    test_node = cyber.Node("node_name1")
+    g_count = 1
+
+    writer = test_node.create_writer("channel/chatter", ChatterBenchmark, 6)
     while not cyber.is_shutdown():
         time.sleep(1)
-        count += 1
-        req.seq = count
-        print("-" * 80)
-        response = client.send_request(req)
-        print("get Response [ ", response, " ]")
+        g_count = g_count + 1
+        msg.seq = g_count
+        msg.content = "I am python talker."
+        print("=" * 80)
+        print("write msg -> %s" % msg)
+        writer.write(msg)
 
 
-if __name__ == '__main__':
-    cyber.init()
-    test_client_class()
+if __name__ == "__main__":
+    cyber.init("talker_sample")
+    test_talker_class()
     cyber.shutdown()

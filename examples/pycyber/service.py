@@ -18,8 +18,8 @@
 # -*- coding: utf-8 -*-
 """Module for example of listener."""
 
-from pycyber import cyber
 from cyber.proto.unit_test_pb2 import ChatterBenchmark
+from pycyber import cyber
 
 
 def callback(data):
@@ -34,12 +34,11 @@ def test_service_class():
     """
     print("=" * 120)
     node = cyber.Node("service_node")
-    r = node.create_service(
-        "server_01", ChatterBenchmark, ChatterBenchmark, callback)
+    node.create_service("server_01", ChatterBenchmark, ChatterBenchmark, callback)
     node.spin()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     cyber.init()
     test_service_class()
     cyber.shutdown()

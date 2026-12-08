@@ -14,57 +14,57 @@ import cyber_launch
 
 
 class LaunchProcessTest(unittest.TestCase):
-    def test_explicit_launch_environment_clears_managed_default_ownership(self):
-        state = {"root": "/parent", "values": {"sysmo_start": "0", "TERM": "xterm"}}
-        env = {
-            "WHEELOS_RUNTIME_ENV_DEFAULTS": json.dumps(state),
-            "sysmo_start": "0",
-            "TERM": "xterm",
-        }
-        cyber_launch._apply_explicit_environment(env, {"sysmo_start": "0"})
-        self.assertEqual(env["sysmo_start"], "0")
-        self.assertEqual(
-            json.loads(env["WHEELOS_RUNTIME_ENV_DEFAULTS"])["values"], {"TERM": "xterm"}
-        )
-
-    def test_config_resolution_order_and_explicit_paths(self):
+    def test_runtime_mainboard_does_not_redirect_to_legacy_wrapper(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            software, first, second = (root / name for name in ("software", "a", "b"))
-            for path in (software, first, second):
-                (path / "conf").mkdir(parents=True)
-                (path / "conf/example").write_text(str(path))
+            mainboard = root / "bin/mainboard"
+            legacy = root / "bin/commands/mainboard"
+            legacy.parent.mkdir(parents=True)
+            for path in (mainboard, legacy):
+                path.write_text("#!/bin/sh\nexit 0\n")
+                path.chmod(0o755)
+            with mock.patch.object(cyber_launch, "runtime_root_env", str(root)):
+                self.assertEqual(
+                    cyber_launch.resolve_mainboard_binary(), str(mainboard)
+                )
+            module = ET.fromstring(
+                f"<module><executable>{mainboard}</executable></module>"
+            )
+            self.assertEqual(
+                cyber_launch._process_options(module)["executable"], str(mainboard)
+            )
+
+    def test_config_resolution_uses_runtime_and_explicit_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            software = root / "software"
+            (software / "conf").mkdir(parents=True)
+            (software / "conf/example").write_text("runtime")
             external = root / "external"
             external.write_text("external")
             with mock.patch.dict(
                 os.environ,
-                {
-                    "APOLLO_ROOT_DIR": str(software),
-                    "WHEELOS_CONFIG_ROOT": str(first) + ":" + str(second),
-                },
+                {"WHEELOS_RUNTIME_ROOT": str(software)},
                 clear=True,
             ):
-                cyber_launch._config_roots = None
-                self.addCleanup(setattr, cyber_launch, "_config_roots", None)
                 self.assertEqual(
-                    cyber_launch.resolve_config_path("conf/example")[0],
-                    str(first / "conf/example"),
+                    cyber_launch.resolve_config_path("conf/example"),
+                    (str(software / "conf/example"), "runtime"),
                 )
-                (first / "conf/example").unlink()
                 self.assertEqual(
-                    cyber_launch.resolve_config_path("conf/example")[0],
-                    str(second / "conf/example"),
-                )
-                (second / "conf/example").unlink()
-                self.assertEqual(
-                    cyber_launch.resolve_config_path("conf/example")[0],
+                    cyber_launch.resolve_config_path("./conf/example")[0],
                     str(software / "conf/example"),
                 )
+                with self.assertRaisesRegex(ValueError, "parent traversal"):
+                    cyber_launch.resolve_config_path("../external")
                 self.assertEqual(
                     cyber_launch.resolve_config_path(str(external))[0], str(external)
                 )
                 with self.assertRaises(ValueError):
                     cyber_launch.resolve_config_path("./missing")
+                (software / "conf/escape").symlink_to(external)
+                with self.assertRaisesRegex(ValueError, "escaping"):
+                    cyber_launch.resolve_config_path("conf/escape")
 
     def test_library_executable_receives_dags_and_literal_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -101,6 +101,10 @@ class LaunchProcessTest(unittest.TestCase):
 
     def test_launch_isolates_children_and_rejects_conflict_before_start(self):
         with tempfile.TemporaryDirectory() as directory:
+            mainboard = Path(directory) / "bin/mainboard"
+            mainboard.parent.mkdir()
+            mainboard.write_text("#!/bin/sh\nexit 0\n")
+            mainboard.chmod(0o755)
             root = ET.Element("cyber")
             for name in ("first", "second"):
                 module = ET.SubElement(root, "module")
@@ -123,11 +127,7 @@ class LaunchProcessTest(unittest.TestCase):
                 ET.SubElement(env, "OUTPUT").text = str(Path(directory) / name)
                 ET.SubElement(env, "VALUE").text = name
             launch = Path(directory) / "test.launch"
-            env = dict(
-                os.environ, APOLLO_ROOT_DIR=directory, WHEELOS_RUNTIME_ROOT=directory
-            )
-            env.pop("CYBER_PATH", None)
-            env.pop("WHEELOS_CONFIG_ROOT", None)
+            env = dict(os.environ, WHEELOS_RUNTIME_ROOT=directory)
 
             def run():
                 ET.ElementTree(root).write(launch)
@@ -153,6 +153,15 @@ class LaunchProcessTest(unittest.TestCase):
             self.assertFalse((Path(directory) / "second").exists())
 
             root.findall("module")[1].find("process_name").text = "second"
+            child_env = root.findall("module")[1].find("environment")
+            child_root = ET.SubElement(child_env, "WHEELOS_RUNTIME_ROOT")
+            child_root.text = "/other-runtime"
+            result = run()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"cannot change the runtime root", result.stderr)
+            self.assertFalse((Path(directory) / "first").exists())
+            self.assertFalse((Path(directory) / "second").exists())
+            child_env.remove(child_root)
             root_env = ET.SubElement(root, "environment")
             ET.SubElement(root_env, "WHEELOS_RUNTIME_ROOT").text = "/other-runtime"
             result = run()
@@ -209,8 +218,7 @@ class LaunchProcessTest(unittest.TestCase):
             self.assertNotEqual(os.environ.get("LAUNCH_TEST_VALUE"), "child")
 
     def test_shared_process_requires_matching_options(self):
-        root = ET.fromstring(
-            """
+        root = ET.fromstring("""
             <cyber>
               <module><process_name>same</process_name>
                 <executable>/one</executable><arg>two words</arg>
@@ -219,8 +227,7 @@ class LaunchProcessTest(unittest.TestCase):
                 <executable>/one</executable><arg>two words</arg>
                 <environment><VALUE>one</VALUE></environment></module>
             </cyber>
-        """
-        )
+        """)
         self.assertEqual(
             cyber_launch._validate_process_options(root)["same"]["extra_args"],
             ["two words"],
@@ -243,25 +250,20 @@ class LaunchProcessTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "absolute path"):
             cyber_launch._process_options(module)
 
-    def test_runtime_mainboard_uses_wrapper(self):
+    def test_runtime_mainboard_is_used_directly(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            wrapper = root / "bin/commands/mainboard"
-            wrapper.parent.mkdir(parents=True)
-            wrapper.touch()
             module = ET.fromstring(
                 f"<module><executable>{root}/bin/mainboard</executable></module>"
             )
             self.assertEqual(
-                cyber_launch._process_options(module)["executable"], str(wrapper)
+                cyber_launch._process_options(module)["executable"],
+                str(root / "bin/mainboard"),
             )
-            wrapper.unlink()
-            with self.assertRaisesRegex(ValueError, "wrapper is missing"):
-                cyber_launch._process_options(module)
 
-    def test_explicit_runtime_must_match_mainboard_wrapper(self):
+    def test_explicit_runtime_must_match_mainboard(self):
         module = ET.fromstring(
-            "<module><executable>/one/bin/commands/mainboard</executable>"
+            "<module><executable>/one/bin/mainboard</executable>"
             "<environment><WHEELOS_RUNTIME_ROOT>/two</WHEELOS_RUNTIME_ROOT>"
             "</environment></module>"
         )
@@ -275,70 +277,23 @@ class LaunchProcessTest(unittest.TestCase):
             "/one",
         )
 
-    def test_cross_runtime_wrapper_does_not_inherit_other_runtime_paths(self):
+    def test_cross_runtime_mainboard_and_module_root_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             parent, child = root / "parent", root / "child"
-            for runtime in (parent, child):
-                executable = runtime / "bin/commands/mainboard"
-                executable.parent.mkdir(parents=True)
-                executable.write_text(
-                    "#!/usr/bin/env python3\n"
-                    "import json, os\n"
-                    "with open(os.environ['OUTPUT'], 'w') as stream:\n"
-                    " json.dump({key: os.environ.get(key) for key in "
-                    "('WHEELOS_CONFIG_ROOT', 'WHEELOS_ASSET_ROOT', "
-                    "'WHEELOS_RUNTIME_LIBRARY_PATH', 'CYBER_DOMAIN_ID')}, stream)\n"
-                )
-                executable.chmod(0o755)
-            alias = root / "mainboard"
-            alias.symlink_to(child / "bin/commands/mainboard")
-            output = root / "environment.json"
-            inherited = {
-                "WHEELOS_RUNTIME_ROOT": str(parent),
-                "WHEELOS_CONFIG_ROOT": "/parent/config",
-                "WHEELOS_ASSET_ROOT": "/parent/assets",
-                "WHEELOS_RUNTIME_LIBRARY_PATH": "/parent/lib",
-                "CYBER_DOMAIN_ID": "231",
-            }
-            with mock.patch.dict(os.environ, inherited):
-
-                def run(executable, overrides):
-                    process = cyber_launch.ProcessWrapper(
-                        str(executable),
-                        0,
-                        [],
-                        "test",
-                        "binary",
-                        "",
-                        environment={"OUTPUT": str(output), **overrides},
-                        explicit_executable=True,
-                    )
-                    self.assertEqual(process.start(), 0)
-                    self.assertEqual(process.wait(timeout=10), 0)
-                    return json.loads(output.read_text())
-
-                self.assertEqual(
-                    run(alias, {}),
-                    {
-                        "WHEELOS_CONFIG_ROOT": None,
-                        "WHEELOS_ASSET_ROOT": None,
-                        "WHEELOS_RUNTIME_LIBRARY_PATH": None,
-                        "CYBER_DOMAIN_ID": "231",
-                    },
-                )
-                overrides = {
-                    "WHEELOS_CONFIG_ROOT": "/child/config",
-                    "WHEELOS_ASSET_ROOT": "/child/assets",
-                    "WHEELOS_RUNTIME_LIBRARY_PATH": "/child/lib",
-                }
-                self.assertEqual(
-                    run(alias, overrides), {**overrides, "CYBER_DOMAIN_ID": "231"}
-                )
-                self.assertEqual(
-                    run(parent / "bin/commands/mainboard", {})["WHEELOS_CONFIG_ROOT"],
-                    "/parent/config",
-                )
+            module = ET.fromstring(
+                f"<module><executable>{child}/bin/mainboard</executable></module>"
+            )
+            with mock.patch.dict(os.environ, {"WHEELOS_RUNTIME_ROOT": str(parent)}):
+                with self.assertRaisesRegex(ValueError, "selected runtime root"):
+                    cyber_launch._process_options(module)
+                module.find("executable").text = str(parent / "bin/mainboard")
+                env = ET.SubElement(module, "environment")
+                ET.SubElement(env, "WHEELOS_RUNTIME_ROOT").text = str(child)
+                with self.assertRaisesRegex(ValueError, "cannot change"):
+                    cyber_launch._process_options(module)
+                env.find("WHEELOS_RUNTIME_ROOT").text = str(parent)
+                cyber_launch._process_options(module)
 
 
 if __name__ == "__main__":

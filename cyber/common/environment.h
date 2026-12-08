@@ -109,47 +109,33 @@ inline bool ResolveRunfilesFile(const std::filesystem::path& relative_path,
 }
 
 inline const std::string WorkRoot() {
-  std::string work_root = GetEnv("WHEELOS_RUNTIME_ROOT");
-  if (work_root.empty()) {
-    work_root = GetEnv("CYBER_PATH");
+  const char* configured_root = std::getenv("WHEELOS_RUNTIME_ROOT");
+  if (configured_root != nullptr) {
+    return configured_root;
   }
-  if (work_root.empty()) {
-    const char* apollo_root = std::getenv("APOLLO_ROOT_DIR");
-    if (apollo_root != nullptr && apollo_root[0] != '\0') {
-      const std::filesystem::path root_path(apollo_root);
-      if (std::filesystem::exists(root_path / "conf" / "cyber.pb.conf")) {
-        work_root = root_path.string();
-      }
+
+  std::error_code ec;
+  const auto executable = std::filesystem::read_symlink("/proc/self/exe", ec);
+  if (!ec && executable.parent_path().filename() == "bin") {
+    const auto root = executable.parent_path().parent_path();
+    if (std::filesystem::is_regular_file(root / "conf" / "cyber.pb.conf", ec) &&
+        !ec) {
+      return root.string();
     }
   }
-  if (work_root.empty()) {
+
+  if (std::getenv("TEST_SRCDIR") != nullptr) {
     std::string conf_path;
     if (ResolveRunfilesFile(
             std::filesystem::path("cyber") / "conf" / "cyber.pb.conf",
             &conf_path)) {
-      work_root =
-          std::filesystem::path(conf_path).parent_path().parent_path().string();
+      return std::filesystem::path(conf_path)
+          .parent_path()
+          .parent_path()
+          .string();
     }
   }
-  if (work_root.empty()) {
-    const std::filesystem::path cwd = std::filesystem::current_path();
-    for (auto path = cwd; !path.empty();) {
-      const auto candidate = path / "cyber" / "conf" / "cyber.pb.conf";
-      if (std::filesystem::exists(candidate)) {
-        work_root = (path / "cyber").string();
-        break;
-      }
-      const auto parent = path.parent_path();
-      if (parent == path) {
-        break;
-      }
-      path = parent;
-    }
-    if (work_root.empty()) {
-      work_root = "/apollo/cyber";
-    }
-  }
-  return work_root;
+  return "";
 }
 
 }  // namespace common

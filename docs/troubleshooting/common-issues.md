@@ -8,11 +8,11 @@ Load the runtime environment before running the native tools:
 source /opt/wheelos/core/bin/setup.bash
 ```
 
-If you are running from a source checkout inside the Core container instead of
-the installed bundle, activate a runtime once:
+If you are running from a source checkout, build a runtime and source its setup:
 
 ```bash
-use-runtime //examples:runtime
+bazel build //:robot
+source bazel-bin/robot/bin/setup.bash
 ```
 
 ## Bazel build dependencies are missing
@@ -24,19 +24,25 @@ before changing host dependencies.
 
 ## Example build fails
 
-Build the specific example first:
+Build the specific product first:
 
 ```bash
-bazel build --config=ci //examples:runtime
+bazel build --config=ci //:robot
 ```
 
 ## The component does not start or cannot find the shared library
 
-The DAG loads the library from the selected runtime's
-`lib/components/<module>/` directory (for example,
-`lib/components/common_component_example/`). Confirm that the example product
-is active (`use-runtime //examples:runtime` or `source .../bin/setup.bash`), or
-qualify duplicate filenames in the DAG as `<module>/<libname>.so`.
+The DAG loads component libraries from the runtime's flat `lib/` directory.
+Confirm the runtime environment is active:
+
+```bash
+source /path/to/runtime/bin/setup.bash
+ls "$WHEELOS_RUNTIME_ROOT/lib"
+```
+
+Use unique component library filenames in a product. `module_library` should
+match the filename visible under `lib/`, for example
+`module_library: "libcommon_component_example.so"`.
 
 ## Logger output is missing
 

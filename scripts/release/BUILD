@@ -25,6 +25,8 @@ py_test(
     size = "small",
     srcs = ["release_scripts_test.py"],
     data = [
+        "build_and_package_pycyber.sh",
+        "build_pycyber.py",
         "build_release_artifacts.sh",
         "check_release_version.py",
         "run_release_acceptance.sh",

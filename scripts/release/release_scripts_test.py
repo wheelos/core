@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -102,6 +103,20 @@ esac
 """,
         )
 
+    def test_pycyber_staging_requires_a_new_explicit_directory(self):
+        staging = self.work / "existing-staging"
+        staging.mkdir()
+        (staging / "keep").write_text("user data")
+        for args in ([], ["--staging-dir", str(staging)]):
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [sys.executable, str(self._script("build_pycyber.py")), *args],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual("user data", (staging / "keep").read_text())
+
     def _install_acceptance_bash(self, build_exit):
         self._write_executable(
             "bash",
@@ -129,20 +144,589 @@ if [ "$1" = "-f" ]; then
 fi
 dest="$3"
 root="$dest/opt/wheelos/core"
-mkdir -p "$root/bin/commands" "$dest/etc/profile.d"
-: > "$dest/etc/profile.d/wheelos-core.sh"
+mkdir -p "$root/bin"
 cat > "$root/bin/setup.bash" <<'EOF'
-export PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/commands:$PATH"
+export PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd):$PATH"
 EOF
 for tool in mainboard cyber_recorder cyber_monitor cyber_launch; do
-  cat > "$root/bin/commands/$tool" <<'EOF'
+  cat > "$root/bin/$tool" <<'EOF'
 #!/bin/bash
 exit 0
 EOF
-  chmod +x "$root/bin/commands/$tool"
+  chmod +x "$root/bin/$tool"
 done
 """,
         )
+
+    def _install_fake_pycyber_tools(self):
+        project = self.repo / "packaging" / "pycyber"
+        stage = project / "staging" / "src" / "pycyber"
+        stage.mkdir(parents=True, exist_ok=True)
+        (stage / "__init__.py").write_text("original")
+        for name in ("pyproject.toml", "setup.py", "README.md"):
+            (project / name).write_text("fixture")
+        python = self._write_executable(
+            "release-python",
+            """#!/bin/bash
+set -e
+echo "python $*" >> "$CALL_LOG"
+if [ "$1" = "-c" ]; then
+  case "$2" in
+    *sys.executable*) echo "$0";;
+    *sys.version_info.major*) echo 3.10;;
+    "import build")
+      if [ "${MOCK_MISSING_BUILD:-}" = 1 ] &&
+         [ ! -f "$(dirname "$(dirname "$0")")/.installed-build" ]; then exit 1; fi;;
+  esac
+elif [ "$1 $2" = "-m venv" ]; then
+  mkdir -p "$4/bin"
+  cp "$0" "$4/bin/python"
+  if [ "${MOCK_VENV_FAIL:-}" = 1 ]; then exit 10; fi
+elif [ "$1 $2" = "-m pip" ]; then
+  if [ "${MOCK_PIP_FAIL:-}" = 1 ]; then exit 11; fi
+  root="$(dirname "$(dirname "$0")")"
+  touch "$root/.installed-build"
+  printf '#!/bin/bash\\n' > "$root/bin/patchelf"
+  printf 'echo "${MOCK_INSTALLED_PATCHELF_VERSION:-patchelf 0.18.0}"\\n' \\
+    >> "$root/bin/patchelf"
+  chmod +x "$root/bin/patchelf"
+elif [ "$1" = "scripts/release/build_pycyber.py" ]; then
+  [ "$2" = "--staging-dir" ]
+  mkdir -p "$3/src/pycyber"
+  echo staged > "$3/src/pycyber/__init__.py"
+elif [ "$1 $2" = "-m build" ]; then
+  want_sdist=false
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --sdist) want_sdist=true; shift;;
+      --outdir) dist="$2"; shift 2;;
+      *) project="$1"; shift;;
+    esac
+  done
+  echo changed > "$project/staging/src/pycyber/__init__.py"
+  if [ "${MOCK_BUILD_FAIL:-}" = 1 ]; then exit 1; fi
+  /usr/bin/python3 - "$dist" "$want_sdist" <<'PY'
+import io, pathlib, sys, tarfile, zipfile
+dist = pathlib.Path(sys.argv[1])
+with zipfile.ZipFile(dist / "pycyber-1.0.5-py3-none-any.whl", "w") as wheel:
+    wheel.writestr("pycyber-1.0.5.dist-info/METADATA",
+                   "Name: pycyber\\nVersion: 1.0.5\\n")
+if sys.argv[2] == "true":
+    data = b"Name: pycyber\\nVersion: 1.0.5\\n"
+    info = tarfile.TarInfo("pycyber-1.0.5/PKG-INFO")
+    info.size = len(data)
+    with tarfile.open(dist / "pycyber-1.0.5.tar.gz", "w:gz") as archive:
+        archive.addfile(info, io.BytesIO(data))
+PY
+elif [ "$1 $2" = "-m auditwheel" ] && [ "${MOCK_EMPTY_REPAIR:-}" != 1 ]; then
+  if [ "${MOCK_REQUIRE_PRIVATE_PATCHELF:-}" = 1 ]; then
+    case "$(command -v patchelf)" in
+      */.pycyber-build-*/venv/bin/patchelf) ;; *) exit 12;;
+    esac
+  fi
+  cp "$4" "$6/"
+fi
+""",
+        )
+        self._write_executable("patchelf", "#!/bin/bash\necho 'patchelf 0.18.0'\n")
+        return python
+
+    def test_release_output_directories_preserve_existing_data(self):
+        self._install_fake_bazel()
+        occupied = self.repo / "occupied"
+        occupied.mkdir()
+        sentinel = occupied / "keep"
+        sentinel.write_text("user data", encoding="utf-8")
+        link = self.repo / "link"
+        link.symlink_to(occupied, target_is_directory=True)
+        empty = self.repo / "empty"
+        empty.mkdir()
+        empty_link = self.repo / "empty-link"
+        empty_link.symlink_to(empty, target_is_directory=True)
+        for script in (
+            "build_release_artifacts.sh",
+            "build_and_package_pycyber.sh",
+            "run_release_acceptance.sh",
+        ):
+            for target in (occupied, link, empty_link):
+                with self.subTest(script=script, target=target):
+                    result = subprocess.run(
+                        [
+                            "/bin/bash",
+                            str(self._script(script)),
+                            "--outdir",
+                            f"{target}//",
+                        ],
+                        cwd=self.repo,
+                        env=self._env(),
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn("non-existing or empty", result.stderr)
+                    self.assertEqual("user data", sentinel.read_text())
+
+    def test_acceptance_preserves_unrelated_root_logs(self):
+        self._install_fake_bazel()
+        files = [
+            self.repo / name for name in ("test.record", "app.INFO", "app.log.INFO.1")
+        ]
+        for path in files:
+            path.write_text("keep", encoding="utf-8")
+        result = subprocess.run(
+            [
+                "/bin/bash",
+                str(self._script("run_release_acceptance.sh")),
+                "--stage",
+                "runtime",
+                "--outdir",
+                str(self.repo / "report"),
+            ],
+            cwd=self.repo,
+            env=self._env(),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertTrue(all(path.read_text() == "keep" for path in files))
+
+    def test_pycyber_rejects_output_inside_build_tree(self):
+        outdir = self.repo / "packaging" / "pycyber" / "dist" / "output"
+        result = subprocess.run(
+            [
+                "/bin/bash",
+                str(self._script("build_and_package_pycyber.sh")),
+                "--outdir",
+                str(outdir),
+            ],
+            cwd=self.repo,
+            env=self._env(),
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("overlaps pycyber build directory", result.stderr)
+        self.assertFalse(outdir.exists())
+
+    def test_artifact_builder_propagates_query_and_checksum_failures(self):
+        self._write_executable(
+            "bazel",
+            """#!/bin/bash
+if [ "$1" = cquery ]; then
+  echo bazel-bin/wheelos-core_1.0.5_amd64.deb
+  exit 7
+fi
+echo "bazel fake"
+""",
+        )
+        deb = self.repo / "bazel-bin" / "wheelos-core_1.0.5_amd64.deb"
+        deb.parent.mkdir()
+        deb.write_text("package")
+        self._install_fake_dpkg()
+        self._write_executable("bash", "#!/bin/bash\nexit 0\n")
+        command = [
+            "/bin/bash",
+            str(self._script("build_release_artifacts.sh")),
+            "--skip-baseline",
+            "--skip-pycyber",
+        ]
+        result = subprocess.run(
+            command + ["--outdir", str(self.repo / "query-failure")],
+            cwd=self.repo,
+            env=self._env(),
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(0, result.returncode)
+        self._install_fake_bazel("bazel-bin/wheelos-core_1.0.5_amd64.deb\n")
+        self._write_executable("sha256sum", "#!/bin/bash\nexit 42\n")
+        result = subprocess.run(
+            command + ["--outdir", str(self.repo / "checksum-failure")],
+            cwd=self.repo,
+            env=self._env(),
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("Release artifacts are available", result.stdout)
+
+    def test_pycyber_requires_repaired_wheel_and_checksums(self):
+        python = self._install_fake_pycyber_tools()
+        env = self._env(PYTHON=str(python), MOCK_RELEASE_TAG="wheelos_core-v1.0.5")
+        for name, updates in (
+            ("empty-repair", {"MOCK_EMPTY_REPAIR": "1"}),
+            ("good", {}),
+            ("bad-checksum", {}),
+        ):
+            with self.subTest(name=name):
+                if name == "bad-checksum":
+                    self._write_executable("sha256sum", "#!/bin/bash\nexit 42\n")
+                outdir = self.repo / name
+                result = subprocess.run(
+                    [
+                        "/bin/bash",
+                        str(self._script("build_and_package_pycyber.sh")),
+                        "--skip-build",
+                        "--skip-validate",
+                        "--skip-sdist",
+                        "--outdir",
+                        str(outdir),
+                    ],
+                    cwd=self.repo,
+                    env={**env, **updates},
+                    capture_output=True,
+                    text=True,
+                )
+                if name == "good":
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    sums = (outdir / "SHA256SUMS").read_text()
+                    self.assertIn("pycyber-1.0.5-py3-none-any.whl", sums)
+                    self.assertNotIn("SHA256SUMS", sums)
+                else:
+                    self.assertNotEqual(0, result.returncode)
+                    if name == "empty-repair":
+                        self.assertIn(
+                            "auditwheel produced no repaired wheels", result.stderr
+                        )
+        calls = self.call_log.read_text()
+        self.assertNotIn("-m pip install", calls)
+
+    def test_pycyber_bootstraps_missing_tools_in_private_venv(self):
+        python = self._install_fake_pycyber_tools()
+        shared = self.repo / "packaging" / "pycyber" / ".venv"
+        (shared / "bin").mkdir(parents=True)
+        shared_python = shared / "bin" / "python"
+        shared_python.write_text("#!/bin/bash\nexit 88\n")
+        shared_python.chmod(0o755)
+        (shared / "keep").write_text("user venv")
+        for failure in ("none", "venv", "pip"):
+            with self.subTest(failure=failure):
+                outdir = self.repo / f"wheelhouse-{failure}"
+                result = subprocess.run(
+                    [
+                        "/bin/bash",
+                        str(self._script("build_and_package_pycyber.sh")),
+                        "--skip-build",
+                        "--skip-validate",
+                        "--skip-sdist",
+                        "--outdir",
+                        str(outdir),
+                    ],
+                    cwd=self.repo,
+                    env=self._env(
+                        PYTHON=str(python),
+                        MOCK_RELEASE_TAG="wheelos_core-v1.0.5",
+                        MOCK_MISSING_BUILD="1",
+                        MOCK_VENV_FAIL="1" if failure == "venv" else "0",
+                        MOCK_PIP_FAIL="1" if failure == "pip" else "0",
+                        MOCK_REQUIRE_PRIVATE_PATCHELF="1",
+                    ),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(
+                    failure == "none", result.returncode == 0, result.stderr
+                )
+                self.assertEqual("user venv", (shared / "keep").read_text())
+                self.assertEqual("#!/bin/bash\nexit 88\n", shared_python.read_text())
+                self.assertEqual([], list(outdir.glob(".pycyber-build-*")))
+                self.assertEqual(
+                    ["bin", "keep"], sorted(path.name for path in shared.iterdir())
+                )
+        calls = self.call_log.read_text()
+        self.assertRegex(
+            calls, r"-m venv --system-site-packages .*/\.pycyber-build-[0-9a-f]+/venv"
+        )
+        self.assertRegex(
+            calls,
+            r"-m pip install --no-user --ignore-installed --prefix "
+            r".*/\.pycyber-build-[0-9a-f]+/venv build\n",
+        )
+        self.assertNotIn("--upgrade", calls)
+        self.assertNotIn(str(shared), calls)
+
+    def test_pycyber_help_describes_private_tool_venv(self):
+        result = subprocess.run(
+            ["/bin/bash", str(self._script("build_and_package_pycyber.sh")), "--help"],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(0, result.returncode)
+        self.assertIn("private temporary venv", result.stdout)
+        self.assertNotIn("packaging/pycyber/.venv", result.stdout)
+
+    def test_pycyber_patchelf_version_validation_and_private_bootstrap(self):
+        if sys.platform != "linux":
+            self.skipTest("auditwheel repair is Linux-only")
+        python = self._install_fake_pycyber_tools()
+        for name in (
+            "python3",
+            "date",
+            "realpath",
+            "mkdir",
+            "uname",
+            "dirname",
+            "cp",
+            "chmod",
+            "touch",
+            "rm",
+            "sha256sum",
+        ):
+            executable = shutil.which(name)
+            self.assertIsNotNone(executable, name)
+            (self.fake_bin / name).symlink_to(executable)
+        shared = self.repo / "packaging" / "pycyber" / ".venv"
+        shared.mkdir()
+        (shared / "keep").write_text("user venv")
+        for name, output, exit_code, install, succeeds in (
+            ("missing", None, 0, True, True),
+            ("old", "patchelf 0.14.3", 0, True, True),
+            ("invalid", "not a version", 0, True, True),
+            ("prerelease", "patchelf 0.14.5-rc1", 0, True, True),
+            ("broken", "", 1, True, True),
+            ("minimum", "patchelf 0.14.5", 0, False, True),
+            ("newer", "patchelf 0.18.0", 0, False, True),
+            ("major", "patchelf 1.0.0", 0, False, True),
+            ("bad-install", "patchelf 0.14.3", 0, True, False),
+            ("skipped", "patchelf 0.14.3", 0, False, True),
+        ):
+            with self.subTest(case=name):
+                patchelf = self.fake_bin / "patchelf"
+                patchelf.unlink(missing_ok=True)
+                if output is not None:
+                    self._write_executable(
+                        "patchelf",
+                        f"#!/bin/bash\nprintf '%s\\n' {shlex.quote(output)}\n"
+                        f"exit {exit_code}\n",
+                    )
+                self.call_log.write_text("")
+                outdir = self.repo / f"version-{name}"
+                command = [
+                    "/bin/bash",
+                    str(self._script("build_and_package_pycyber.sh")),
+                    "--skip-build",
+                    "--skip-validate",
+                    "--skip-sdist",
+                    "--outdir",
+                    str(outdir),
+                ]
+                if name == "skipped":
+                    command.append("--skip-auditwheel")
+                result = subprocess.run(
+                    command,
+                    cwd=self.repo,
+                    env=self._env(
+                        PATH=str(self.fake_bin),
+                        PYTHON=str(python),
+                        MOCK_RELEASE_TAG="wheelos_core-v1.0.5",
+                        MOCK_REQUIRE_PRIVATE_PATCHELF="1" if install else "0",
+                        MOCK_INSTALLED_PATCHELF_VERSION=(
+                            "patchelf 0.14.3"
+                            if name == "bad-install"
+                            else "patchelf 0.14.5"
+                        ),
+                    ),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(succeeds, result.returncode == 0, result.stderr)
+                calls = self.call_log.read_text()
+                self.assertEqual(install, "-m pip install" in calls)
+                if install:
+                    self.assertIn("patchelf>=0.14.5", calls)
+                    self.assertIn("version >= 0.14.5 is required", result.stderr)
+                if not succeeds:
+                    self.assertIn("pycyber build tools still missing", result.stderr)
+                self.assertEqual([], list(outdir.glob(".pycyber-build-*")))
+                self.assertEqual("user venv", (shared / "keep").read_text())
+
+    def test_pycyber_build_preserves_shared_directories_on_success_and_failure(self):
+        python = self._install_fake_pycyber_tools()
+        project = self.repo / "packaging" / "pycyber"
+        for name in ("staging", "build", "dist"):
+            directory = project / name
+            directory.mkdir(exist_ok=True)
+            (directory / "keep").write_text(f"user {name}")
+        source = project / "staging" / "src" / "pycyber" / "__init__.py"
+        source.unlink()
+        external = self.repo / "user-source.py"
+        external.write_text("user source")
+        source.symlink_to(external)
+        for skip in (False, True):
+            for fail in (False, True):
+                with self.subTest(skip_build=skip, build_fails=fail):
+                    outdir = self.repo / f"private-{skip}-{fail}"
+                    command = [
+                        "/bin/bash",
+                        str(self._script("build_and_package_pycyber.sh")),
+                        "--skip-validate",
+                        "--outdir",
+                        str(outdir),
+                    ]
+                    if skip:
+                        command.append("--skip-build")
+                    result = subprocess.run(
+                        command,
+                        cwd=self.repo,
+                        env=self._env(
+                            PYTHON=str(python),
+                            MOCK_RELEASE_TAG="wheelos_core-v1.0.5",
+                            MOCK_BUILD_FAIL="1" if fail else "0",
+                        ),
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(not fail, result.returncode == 0, result.stderr)
+                    for name in ("staging", "build", "dist"):
+                        self.assertEqual(
+                            f"user {name}", (project / name / "keep").read_text()
+                        )
+                    self.assertEqual("user source", external.read_text())
+                    self.assertTrue(source.is_symlink())
+                    self.assertEqual([], list(outdir.glob(".pycyber-build-*")))
+                    if not fail:
+                        self.assertTrue(list(outdir.glob("*.whl")))
+                        self.assertTrue(list(outdir.glob("*.tar.gz")))
+
+    def test_pycyber_skip_build_requires_existing_stage(self):
+        python = self._install_fake_pycyber_tools()
+        shutil.rmtree(self.repo / "packaging" / "pycyber" / "staging")
+        outdir = self.repo / "missing-stage"
+        result = subprocess.run(
+            [
+                "/bin/bash",
+                str(self._script("build_and_package_pycyber.sh")),
+                "--skip-build",
+                "--skip-validate",
+                "--outdir",
+                str(outdir),
+            ],
+            cwd=self.repo,
+            env=self._env(PYTHON=str(python), MOCK_RELEASE_TAG="wheelos_core-v1.0.5"),
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("--skip-build requires", result.stderr)
+        self.assertEqual([], list(outdir.glob(".pycyber-build-*")))
+
+    def test_pycyber_private_staging_builds_real_wheel_and_sdist(self):
+        python = shutil.which("python3.10")
+        if (
+            not python
+            or subprocess.run(
+                [
+                    python,
+                    "-c",
+                    "import build, setuptools, setuptools_scm, twine, wheel",
+                ],
+                capture_output=True,
+            ).returncode
+        ):
+            self.skipTest("Python 3.10 packaging tools are unavailable")
+        project = self.repo / "packaging" / "pycyber"
+        project.mkdir(parents=True)
+        (project / "pyproject.toml").write_text(
+            """[build-system]
+requires = ["setuptools>=69", "wheel", "setuptools_scm"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "pycyber"
+dynamic = ["version"]
+readme = "README.md"
+[tool.setuptools]
+package-dir = {"" = "staging/src"}
+[tool.setuptools.packages.find]
+where = ["staging/src"]
+[tool.setuptools.package-data]
+"pycyber.internal" = ["*.so"]
+"pycyber.proto" = ["*.proto"]
+[tool.setuptools_scm]
+write_to = "staging/src/pycyber/_version.py"
+""",
+        )
+        (project / "README.md").write_text("Fixture")
+        (project / "setup.py").write_text(
+            "from setuptools import Distribution, setup\n"
+            "class BinaryDistribution(Distribution):\n"
+            "    def has_ext_modules(self): return True\n"
+            "setup(distclass=BinaryDistribution)\n"
+        )
+        for name in ("staging", "build", "dist"):
+            (project / name).mkdir()
+            (project / name / "keep").write_text("user")
+        builder = self.repo / "scripts" / "release" / "build_pycyber.py"
+        shutil.copyfile(self._script("build_pycyber.py"), builder)
+        source = self.repo / "cyber" / "python" / "pycyber"
+        source.mkdir(parents=True)
+        for name in (
+            "__init__.py",
+            "_internal.py",
+            "cyber.py",
+            "cyber_time.py",
+            "cyber_timer.py",
+            "parameter.py",
+            "record.py",
+        ):
+            (source / name).write_text("# fixture\n")
+        extension = self.repo / "bazel-bin" / "cyber" / "python" / "internal"
+        extension.mkdir(parents=True)
+        (extension / "_cyber_wrapper.so").write_bytes(b"fixture")
+        conf = self.repo / "cyber" / "conf"
+        conf.mkdir(parents=True)
+        (conf / "test.conf").write_text("fixture")
+        proto = self.repo / "cyber" / "proto"
+        proto.mkdir(parents=True)
+        (proto / "record.proto").write_text('syntax = "proto3";')
+        (proto / "record_pb2.py").write_text("# fixture\n")
+        self._install_fake_bazel("cyber/proto/record_pb2.py\n")
+        wrapper = self._write_executable(
+            "real-release-python",
+            f"""#!/bin/bash
+if [ "$1" = "-c" ] && [[ "$2" == *sys.executable* ]]; then
+  echo "$0"
+elif [ "$1 $2" = "-m build" ]; then
+  shift 2
+  exec {shlex.quote(python)} -m build --no-isolation "$@"
+else
+  exec {shlex.quote(python)} "$@"
+fi
+""",
+        )
+        outdir = self.repo / "real-wheelhouse"
+        result = subprocess.run(
+            [
+                "/bin/bash",
+                str(self._script("build_and_package_pycyber.sh")),
+                "--skip-auditwheel",
+                "--skip-validate",
+                "--outdir",
+                str(outdir),
+            ],
+            cwd=self.repo,
+            env=self._env(PYTHON=str(wrapper), MOCK_RELEASE_TAG="wheelos_core-v1.0.5"),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        wheels = list(outdir.glob("*.whl"))
+        sdists = list(outdir.glob("*.tar.gz"))
+        self.assertEqual(1, len(wheels))
+        self.assertEqual(1, len(sdists))
+        with zipfile.ZipFile(wheels[0]) as wheel:
+            self.assertIn("pycyber/internal/_cyber_wrapper.so", wheel.namelist())
+            self.assertIn("pycyber/proto/record_pb2.py", wheel.namelist())
+        with tarfile.open(sdists[0]) as archive:
+            self.assertTrue(
+                any(
+                    name.endswith("/staging/src/pycyber/cyber.py")
+                    for name in archive.getnames()
+                )
+            )
+        for name in ("staging", "build", "dist"):
+            self.assertEqual("user", (project / name / "keep").read_text())
+        self.assertEqual([], list(outdir.glob(".pycyber-build-*")))
 
     def test_acceptance_only_skips_baseline_when_requested(self):
         self._install_fake_bazel()

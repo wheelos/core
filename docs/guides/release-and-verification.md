@@ -129,6 +129,19 @@ python3 scripts/testing/container_test.py diagnostic \
 
 Diagnostic reports cannot authorize any release gate.
 
+## Cross-repository runtime products
+
+The manual `Runtime Products` workflow combines Core, Sensor Kit and FAST-LIO2
+source revisions with their application dependencies. Its first build resolves
+an application `MODULE.bazel.lock`, then builds and tests with
+`--lockfile_mode=error`. The lockfile and source revision manifest are retained
+with checksums. For a reproducible subsequent run, provide the saved lockfile
+as `WHEELOS_RUNTIME_LOCKFILE` to `scripts/testing/build_runtime_products.sh`
+and use clean checkouts of the exact source revisions recorded in the manifest.
+Dirty or non-Git sources cannot be reproduced from the manifest alone. A newly
+generated lockfile is evidence of that run's resolution, not a previously pinned
+release.
+
 ## Mandatory release qualification
 
 ```bash

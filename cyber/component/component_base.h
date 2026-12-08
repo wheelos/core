@@ -95,16 +95,15 @@ class ComponentBase : public std::enable_shared_from_this<ComponentBase> {
       return true;
     }
 
+    std::string relative_path = input_path;
+    while (relative_path.rfind("./", 0) == 0) {
+      relative_path.erase(0, 2);
+    }
     const std::string relative_asset_prefix = "assets/";
-    if (input_path.rfind(relative_asset_prefix, 0) == 0) {
+    if (relative_path.rfind(relative_asset_prefix, 0) == 0) {
       return common::ResourceManager::ResolveAssetPath(
-          input_path.substr(relative_asset_prefix.size()), resolved_path);
+          relative_path.substr(relative_asset_prefix.size()), resolved_path);
     }
-    if (!common::ResourceManager::InitializeConfigRoot()) {
-      AERROR << "Failed to initialize config root.";
-      return false;
-    }
-
     return common::ResourceManager::ResolveConfigPath(input_path,
                                                       resolved_path);
   }

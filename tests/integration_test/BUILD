@@ -231,7 +231,6 @@ test_suite(
         ":core_transport_matrix_test",
         ":examples_regression_tests",
         ":runtime_metrics_test",
-        "//cyber/python/cyber_py3/examples:examples_smoke_test",
         "//cyber/python/cyber_py3/test:cyber_test",
         "//cyber/python/cyber_py3/test:cyber_time_test",
         "//cyber/python/cyber_py3/test:cyber_timer_test",
@@ -245,6 +244,7 @@ test_suite(
         "//cyber/transport/integration_test:rtps_transceiver_test",
         "//cyber/transport/integration_test:shm_transceiver_test",
         "//cyber/transport/rtps:rtps_test",
+        "//examples/pycyber:examples_smoke_test",
         "//examples/record_play:record_play_tool_test",
     ],
 )

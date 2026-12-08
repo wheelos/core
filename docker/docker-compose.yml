@@ -13,7 +13,6 @@ services:
       HOME: /home/tester
       PATH: /workspace/scripts/testing:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       PYTHONUSERBASE: /opt/python-userbase
-      WHEELOS_ACTIVE_RUNTIME_FILE: /home/tester/.wheelos/active_runtime
     volumes:
       - ..:/workspace
       - "${CORE_HOME_DIR:?Run docker/enter_container.sh}:/home/tester"

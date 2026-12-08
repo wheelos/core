@@ -21,11 +21,8 @@ class ModuleControllerTest : public ::testing::Test {
     fs::path base = tmpdir ? fs::path(tmpdir) : fs::temp_directory_path();
     root_ = base / (std::string("module_controller_test_") + info->name());
     fs::remove_all(root_);
-    fs::create_directories(root_ / "lib" / "components" / "alpha");
-    fs::create_directories(root_ / "lib" / "components" / "beta");
-    Touch(root_ / "lib" / "components" / "alpha" / "libalpha.so");
-    Touch(root_ / "lib" / "components" / "alpha" / "libshared.so");
-    Touch(root_ / "lib" / "components" / "beta" / "libshared.so");
+    fs::create_directories(root_ / "lib");
+    Touch(root_ / "lib" / "libalpha.so");
   }
 
   void TearDown() override { fs::remove_all(root_); }
@@ -38,37 +35,38 @@ class ModuleControllerTest : public ::testing::Test {
   fs::path root_;
 };
 
-TEST_F(ModuleControllerTest, ResolvesExplicitAndShortAndUniqueBarePaths) {
+TEST_F(ModuleControllerTest, ResolvesRuntimeLibraryAndExplicitPath) {
   std::string resolved;
   const std::string work_root = root_.string();
 
+  EXPECT_TRUE(ModuleController::ResolveModuleLibrary(work_root, "libalpha.so",
+                                                     &resolved));
+  EXPECT_EQ(resolved, (root_ / "lib/libalpha.so").string());
   EXPECT_TRUE(ModuleController::ResolveModuleLibrary(
-      work_root, "lib/components/alpha/libalpha.so", &resolved));
-  EXPECT_EQ(resolved, (root_ / "lib/components/alpha/libalpha.so").string());
-
+      work_root, (root_ / "lib/libalpha.so").string(), &resolved));
+  EXPECT_EQ(resolved, (root_ / "lib/libalpha.so").string());
   EXPECT_TRUE(ModuleController::ResolveModuleLibrary(
-      work_root, "alpha/libalpha.so", &resolved));
-  EXPECT_EQ(resolved, (root_ / "lib/components/alpha/libalpha.so").string());
-
+      work_root, "./lib/libalpha.so", &resolved));
+  EXPECT_EQ(resolved, (root_ / "lib/libalpha.so").string());
   EXPECT_TRUE(ModuleController::ResolveModuleLibrary(
-      work_root, "libalpha.so", &resolved));
-  EXPECT_EQ(resolved, (root_ / "lib/components/alpha/libalpha.so").string());
+      work_root, "lib/libalpha.so", &resolved));
+  EXPECT_EQ(resolved, (root_ / "lib/libalpha.so").string());
 }
 
-TEST_F(ModuleControllerTest, RejectsAmbiguousBareAndMissingAndTraversalPaths) {
+TEST_F(ModuleControllerTest, RejectsMissingAndEscapingKeys) {
   std::string resolved;
   const std::string work_root = root_.string();
-
-  EXPECT_FALSE(ModuleController::ResolveModuleLibrary(
-      work_root, "libshared.so", &resolved));
-  EXPECT_TRUE(ModuleController::ResolveModuleLibrary(
-      work_root, "beta/libshared.so", &resolved));
-  EXPECT_EQ(resolved, (root_ / "lib/components/beta/libshared.so").string());
 
   EXPECT_FALSE(ModuleController::ResolveModuleLibrary(
       work_root, "libmissing.so", &resolved));
   EXPECT_FALSE(ModuleController::ResolveModuleLibrary(
       work_root, "alpha/../../libalpha.so", &resolved));
+  EXPECT_FALSE(ModuleController::ResolveModuleLibrary(
+      work_root, "../libalpha.so", &resolved));
+  EXPECT_FALSE(
+      ModuleController::ResolveModuleLibrary("", "libalpha.so", &resolved));
+  EXPECT_FALSE(ModuleController::ResolveModuleLibrary("relative", "libalpha.so",
+                                                      &resolved));
 }
 
 }  // namespace

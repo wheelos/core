@@ -82,6 +82,142 @@ class SnapshotTest(unittest.TestCase):
         self.git("fetch", "--tags", "--prune", "origin", root=snapshot)
 
 
+class RuntimeProductsTest(unittest.TestCase):
+    def setUp(self):
+        if os.getuid() == 0:
+            self.skipTest("product builds require the invoking non-root user")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.repo = self.root / "core"
+        script_dir = self.repo / "scripts/testing"
+        script_dir.mkdir(parents=True)
+        self.script = script_dir / "build_runtime_products.sh"
+        self.script.write_bytes(
+            Path(__file__).with_name("build_runtime_products.sh").read_bytes()
+        )
+        (self.repo / ".bazelversion").write_text("8.8.1\n")
+        fixture_dir = self.repo / "tests/e2e"
+        fixture_dir.mkdir(parents=True)
+        for name in ("BUILD", "MODULE"):
+            (fixture_dir / f"{name}.runtime-products").write_text(f"{name}\n")
+        self.work = self.root / "work"
+        self.artifacts = self.root / "artifacts"
+        self.execroot = self.root / "execroot"
+        self.execroot.mkdir()
+        for name in ("core.deb", "sensor.deb", "schemas.pb"):
+            (self.execroot / name).write_text(name)
+        for name in ("fast", "combined"):
+            (self.execroot / name).mkdir()
+        self.fast = self.root / "fast"
+        (self.fast / "tests").mkdir(parents=True)
+        (self.fast / "tests/runtime_replay_test.py").write_text("fixture\n")
+        self.sensor = self.root / "sensor"
+        self.sensor.mkdir()
+        self.deps = self.root / "deps"
+        for name in ("wheelos_msgs", "common", "transform", "hardware"):
+            (self.deps / name).mkdir(parents=True)
+        self.calls = self.root / "calls"
+        self.bazel = self.root / "bazel"
+        self.bazel.write_text("""#!/bin/bash
+set -e
+printf '%s\\n' "$*" >> "$CALL_LOG"
+case "$1" in
+  --version) echo "bazel 8.8.1" ;;
+  build) printf 'locked\\n' > MODULE.bazel.lock ;;
+  info) printf '%s\\n' "$FIXTURE_EXECROOT" ;;
+  cquery)
+    for arg in "$@"; do
+      case "$arg" in
+        @wheelos_core//:core_deb) echo core.deb; exit ;;
+        @sensor_infra//:sensor_kit_deb) echo sensor.deb; exit ;;
+        @whl_fast_lio2//tests:runtime_replay_schema) echo schemas.pb; exit ;;
+        @whl_fast_lio2//:fast_lio2_runtime) echo fast; exit ;;
+        //:combined_runtime) echo combined; exit ;;
+      esac
+    done
+    exit 1 ;;
+esac
+""")
+        self.bazel.chmod(0o755)
+        self.env = {
+            **os.environ,
+            "HOME": str(self.root),
+            "BAZEL": str(self.bazel),
+            "SENSOR_KIT_ROOT": str(self.sensor),
+            "FAST_LIO2_ROOT": str(self.fast),
+            "WHEELOS_DEPENDENCIES": str(self.deps),
+            "CALL_LOG": str(self.calls),
+            "FIXTURE_EXECROOT": str(self.execroot),
+        }
+        self.env.pop("WHEELOS_RUNTIME_LOCKFILE", None)
+
+    def run_build(self, **updates):
+        return subprocess.run(
+            ["bash", str(self.script), str(self.work), str(self.artifacts)],
+            env={**self.env, **updates},
+            text=True,
+            capture_output=True,
+        )
+
+    def test_generates_then_enforces_and_delivers_lockfile(self):
+        result = self.run_build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text().splitlines()
+        self.assertTrue(
+            any(
+                "build " in line
+                and "--lockfile_mode=update" in line
+                and "--nobuild" in line
+                for line in calls
+            )
+        )
+        self.assertTrue(
+            any("test " in line and "--lockfile_mode=error" in line for line in calls)
+        )
+        self.assertEqual((self.artifacts / "MODULE.bazel.lock").read_text(), "locked\n")
+        subprocess.run(
+            ["sha256sum", "--check", "SHA256SUMS"],
+            cwd=self.artifacts,
+            check=True,
+            capture_output=True,
+        )
+
+    def test_supplied_lockfile_is_enforced_without_regeneration(self):
+        lockfile = self.root / "pinned.lock"
+        lockfile.write_text("pinned\n")
+        result = self.run_build(WHEELOS_RUNTIME_LOCKFILE=str(lockfile))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(
+            any(
+                line.startswith("build ")
+                for line in self.calls.read_text().splitlines()
+            )
+        )
+        self.assertEqual((self.artifacts / "MODULE.bazel.lock").read_text(), "pinned\n")
+
+    def test_existing_lockfile_must_match_supplied_lockfile(self):
+        self.work.mkdir()
+        (self.work / "MODULE.bazel.lock").write_text("different\n")
+        lockfile = self.root / "pinned.lock"
+        lockfile.write_text("pinned\n")
+        result = self.run_build(WHEELOS_RUNTIME_LOCKFILE=str(lockfile))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(
+            any(
+                line.startswith("test ") for line in self.calls.read_text().splitlines()
+            )
+        )
+
+    def test_existing_artifacts_are_not_overwritten(self):
+        self.artifacts.mkdir()
+        existing = self.artifacts / "source-manifest.txt"
+        existing.write_text("keep\n")
+        result = self.run_build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(existing.read_text(), "keep\n")
+
+
 class ContainerTest(unittest.TestCase):
     def test_test_images_use_the_configured_registry_and_architecture(self):
         with mock.patch.dict(os.environ, {"CORE_IMAGE_REPO": "candidate"}), mock.patch(
@@ -496,150 +632,9 @@ class ContainerEnvScriptsTest(unittest.TestCase):
     def test_shell_scripts_have_valid_bash_syntax(self):
         for script in (
             "scripts/testing/bazel",
-            "scripts/testing/use-runtime",
-            "scripts/env/container_bashrc.sh",
-            "scripts/env/wheelos-core.sh",
+            "scripts/testing/build_runtime_products.sh",
         ):
             subprocess.run(["bash", "-n", str(self._runfile(script))], check=True)
-
-    def test_use_runtime_persists_active_runtime_and_container_bashrc_syncs(self):
-        use_runtime = self._runfile("scripts/testing/use-runtime")
-        bashrc = self._runfile("scripts/env/container_bashrc.sh")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            rt1 = root / "rt1"
-            rt2 = root / "rt2"
-            for runtime in (rt1, rt2):
-                (runtime / "bin" / "commands").mkdir(parents=True)
-                (runtime / "bin" / "setup.bash").write_text(
-                    f'export WHEELOS_RUNTIME_ROOT="{runtime}"\n'
-                    f'export CYBER_PATH="{runtime}"\n'
-                    f'export APOLLO_ROOT_DIR="{runtime}"\n'
-                    f'export PATH="{runtime}/bin/commands:$PATH"\n',
-                    encoding="utf-8",
-                )
-            active_file = root / "state" / "active_runtime"
-            env = {
-                "PATH": os.environ["PATH"],
-                "HOME": str(root / "home"),
-                "WHEELOS_ACTIVE_RUNTIME_FILE": str(active_file),
-            }
-            (root / "home").mkdir()
-
-            subprocess.run([str(use_runtime), str(rt1)], env=env, check=True)
-            shown = subprocess.check_output(
-                [str(use_runtime), "--show"], env=env, text=True
-            ).strip()
-            self.assertEqual(shown, str(rt1.resolve()))
-
-            out = subprocess.check_output(
-                [
-                    "bash",
-                    "-c",
-                    'source "$1" && echo "1:$WHEELOS_RUNTIME_ROOT" && '
-                    '"$2" "$3" >/dev/null && _wheelos_sync_active_runtime && '
-                    'echo "2:$WHEELOS_RUNTIME_ROOT:$PATH" && '
-                    '"$2" --clear >/dev/null && _wheelos_sync_active_runtime && '
-                    'echo "3:${WHEELOS_RUNTIME_ROOT:-unset}:$PATH"',
-                    "test",
-                    str(bashrc),
-                    str(use_runtime),
-                    str(rt2),
-                ],
-                env=env,
-                text=True,
-            ).splitlines()
-            self.assertEqual(out[0], f"1:{rt1.resolve()}")
-            self.assertTrue(out[1].startswith(f"2:{rt2.resolve()}:"))
-            self.assertIn(f"{rt2.resolve()}/bin/commands", out[1])
-            self.assertNotIn(f"{rt1.resolve()}/bin/commands", out[1])
-            self.assertTrue(out[2].startswith("3:unset:"))
-            self.assertNotIn(f"{rt2.resolve()}/bin/commands", out[2])
-
-            invalid = subprocess.run(
-                [str(use_runtime), str(root / "missing")],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertNotEqual(invalid.returncode, 0)
-
-    def test_invalid_active_runtime_setup_propagates_error(self):
-        bashrc = self._runfile("scripts/env/container_bashrc.sh")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            runtime = root / "runtime"
-            (runtime / "bin").mkdir(parents=True)
-            (runtime / "bin/setup.bash").write_text("return 1\n", encoding="utf-8")
-            active = root / "active"
-            active.write_text(str(runtime) + "\n", encoding="utf-8")
-            result = subprocess.run(
-                [
-                    "bash",
-                    "-c",
-                    'source "$1"; status=$?; '
-                    'printf "%s:%s\\n" "$status" "${_wheelos_loaded_runtime:-unset}"',
-                    "test",
-                    str(bashrc),
-                ],
-                env={
-                    "PATH": os.environ["PATH"],
-                    "HOME": directory,
-                    "WHEELOS_ACTIVE_RUNTIME_FILE": str(active),
-                },
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            self.assertEqual(result.stdout.strip(), "1:unset")
-
-    def test_use_runtime_resolves_bazel_targets_from_subdirectory(self):
-        use_runtime_src = self._runfile("scripts/testing/use-runtime")
-        with tempfile.TemporaryDirectory() as directory:
-            repo = Path(directory)
-            testing_dir = repo / "scripts" / "testing"
-            subdir = repo / "examples" / "nested"
-            runtime = repo / "bazel-bin" / "examples" / "runtime"
-            testing_dir.mkdir(parents=True)
-            subdir.mkdir(parents=True)
-            (runtime / "bin").mkdir(parents=True)
-            (runtime / "bin" / "setup.bash").write_text(
-                'export WHEELOS_RUNTIME_ROOT="$(cd -- \\"$(dirname -- '
-                "'${BASH_SOURCE[0]}')/..\" && pwd -P)\"\n",
-                encoding="utf-8",
-            )
-            use_runtime = testing_dir / "use-runtime"
-            use_runtime.write_text(
-                use_runtime_src.read_text(encoding="utf-8"), encoding="utf-8"
-            )
-            use_runtime.chmod(0o755)
-            fake_bazel = testing_dir / "bazel"
-            fake_bazel.write_text(
-                "#!/usr/bin/env bash\n"
-                "set -euo pipefail\n"
-                'if [[ "$1" == "cquery" ]]; then\n'
-                '  echo "bazel-bin/examples/runtime"\n'
-                "fi\n",
-                encoding="utf-8",
-            )
-            fake_bazel.chmod(0o755)
-            active_file = repo / "state" / "active_runtime"
-            env = {
-                "PATH": os.environ["PATH"],
-                "HOME": directory,
-                "WHEELOS_ACTIVE_RUNTIME_FILE": str(active_file),
-            }
-            subprocess.run(
-                [str(use_runtime), "//examples:runtime"],
-                cwd=subdir,
-                env=env,
-                check=True,
-            )
-            self.assertEqual(
-                active_file.read_text(encoding="utf-8").strip(),
-                str(runtime.resolve()),
-            )
 
 
 if __name__ == "__main__":

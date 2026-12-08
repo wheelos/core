@@ -16,7 +16,6 @@
 
 #include "cyber/mainboard/module_controller.h"
 
-#include <algorithm>
 #include <filesystem>
 #include <system_error>
 #include <utility>
@@ -33,15 +32,6 @@ namespace mainboard {
 namespace {
 
 namespace fs = std::filesystem;
-
-bool HasParentTraversal(const fs::path& path) {
-  for (const auto& part : path) {
-    if (part == "..") {
-      return true;
-    }
-  }
-  return false;
-}
 
 bool IsLoadableFile(const fs::path& path) {
   std::error_code ec;
@@ -61,8 +51,8 @@ bool ModuleController::ResolveModuleLibrary(const std::string& work_root,
     AERROR << "Module library is empty.";
     return false;
   }
-  if (library.front() == '/' || library.rfind("./", 0) == 0 ||
-      library.rfind("../", 0) == 0) {
+  const fs::path library_path(library);
+  if (library_path.is_absolute()) {
     const std::string direct = common::GetAbsolutePath("", library);
     if (!IsLoadableFile(direct)) {
       AERROR << "Path does not exist: " << direct;
@@ -72,70 +62,28 @@ bool ModuleController::ResolveModuleLibrary(const std::string& work_root,
     return true;
   }
 
-  const fs::path relative(library);
-  if (relative.is_absolute() || HasParentTraversal(relative)) {
-    AERROR << "Unsafe module library path: " << library;
+  if (!fs::path(work_root).is_absolute()) {
+    AERROR << "Cannot resolve a relative module library without an absolute "
+              "runtime root.";
     return false;
   }
-
-  const std::string direct = common::GetAbsolutePath(work_root, library);
-  if (IsLoadableFile(direct)) {
-    *resolved_path = direct;
-    return true;
-  }
-
-  const fs::path components_root = fs::path(work_root) / "lib" / "components";
-  if (library.find('/') != std::string::npos) {
-    if (library.rfind("lib/components/", 0) != 0) {
-      const fs::path candidate = components_root / relative;
-      if (IsLoadableFile(candidate)) {
-        *resolved_path = candidate.lexically_normal().string();
-        return true;
-      }
+  for (const auto& part : library_path) {
+    if (part == "..") {
+      AERROR << "Module library cannot escape the runtime root: " << library;
+      return false;
     }
-    AERROR << "Path does not exist: " << direct;
+  }
+  const fs::path candidate =
+      (fs::path(work_root) / (library_path.has_parent_path()
+                                  ? library_path
+                                  : fs::path("lib") / library_path))
+          .lexically_normal();
+  if (!IsLoadableFile(candidate)) {
+    AERROR << "Module library not found: " << candidate;
     return false;
   }
-
-  std::vector<std::string> matches;
-  std::error_code ec;
-  if (fs::is_directory(components_root, ec) && !ec) {
-    for (const auto& entry : fs::directory_iterator(components_root, ec)) {
-      if (ec) {
-        break;
-      }
-      if (!entry.is_directory(ec) || ec) {
-        continue;
-      }
-      const fs::path candidate = entry.path() / library;
-      if (IsLoadableFile(candidate)) {
-        matches.push_back(candidate.lexically_normal().string());
-      }
-    }
-  }
-  std::sort(matches.begin(), matches.end());
-
-  if (matches.size() == 1) {
-    *resolved_path = matches.front();
-    return true;
-  }
-  if (matches.size() > 1) {
-    std::string joined;
-    for (size_t i = 0; i < matches.size(); ++i) {
-      if (i > 0) {
-        joined += ", ";
-      }
-      joined += matches[i];
-    }
-    AERROR << "Ambiguous module_library '" << library
-           << "' matched multiple modules: [" << joined
-           << "]. Specify '<module>/" << library << "' instead.";
-    return false;
-  }
-
-  AERROR << "Path does not exist: " << direct << " (and not found under "
-         << components_root.string() << "/*/" << library << ")";
-  return false;
+  *resolved_path = candidate.string();
+  return true;
 }
 
 void ModuleController::Clear() {
@@ -147,10 +95,6 @@ void ModuleController::Clear() {
 }
 
 bool ModuleController::LoadAll() {
-  if (!common::ResourceManager::InitializeConfigRoot()) {
-    AERROR << "Failed to initialize config root.";
-    return false;
-  }
   std::vector<std::string> paths;
   for (auto& dag_conf : args_.GetDAGConfList()) {
     std::string default_path;

@@ -14,7 +14,7 @@ def repo_root() -> Path:
     test_workspace = os.environ.get("TEST_WORKSPACE")
     if test_srcdir and test_workspace:
         return Path(test_srcdir) / test_workspace
-    return Path(__file__).resolve().parents[5]
+    return Path(__file__).resolve().parents[2]
 
 
 def example_env(root: Path, log_dir: Path) -> dict[str, str]:
@@ -38,7 +38,9 @@ def example_env(root: Path, log_dir: Path) -> dict[str, str]:
     return env
 
 
-def run_ok(root: Path, relative_script: str, log_dir: Path, timeout_s: int = 30) -> None:
+def run_ok(
+    root: Path, relative_script: str, log_dir: Path, timeout_s: int = 30
+) -> None:
     script = root / relative_script
     result = subprocess.run(
         [sys.executable, str(script)],
@@ -88,18 +90,18 @@ def main() -> None:
     ) as log_dir_name:
         log_dir = Path(log_dir_name)
         for script in [
-            "cyber/python/cyber_py3/examples/time.py",
-            "cyber/python/cyber_py3/examples/record.py",
-            "cyber/python/cyber_py3/examples/timer.py",
-            "cyber/python/cyber_py3/examples/parameter.py",
+            "examples/pycyber/time.py",
+            "examples/pycyber/record.py",
+            "examples/pycyber/timer.py",
+            "examples/pycyber/parameter.py",
         ]:
             run_ok(root, script, log_dir)
 
         for script in [
-            "cyber/python/cyber_py3/examples/talker.py",
-            "cyber/python/cyber_py3/examples/listener.py",
-            "cyber/python/cyber_py3/examples/service.py",
-            "cyber/python/cyber_py3/examples/client.py",
+            "examples/pycyber/talker.py",
+            "examples/pycyber/listener.py",
+            "examples/pycyber/service.py",
+            "examples/pycyber/client.py",
         ]:
             run_until_timeout(root, script, log_dir)
 

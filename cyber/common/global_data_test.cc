@@ -31,7 +31,6 @@ TEST(GlobalDataTest, RequiresRuntimeRootOutsideBazelTest) {
   EXPECT_DEATH(
       {
         unsetenv("WHEELOS_RUNTIME_ROOT");
-        unsetenv("WHEELOS_CONFIG_ROOT");
         unsetenv("TEST_SRCDIR");
         unsetenv("RUNFILES_DIR");
         unsetenv("RUNFILES_MANIFEST_FILE");
@@ -39,14 +38,13 @@ TEST(GlobalDataTest, RequiresRuntimeRootOutsideBazelTest) {
         setenv("APOLLO_ROOT_DIR", "/tmp", 1);
         GlobalData::Instance();
       },
-      "WHEELOS_RUNTIME_ROOT is required");
+      "Runtime root not found");
 }
 
 TEST(GlobalDataTest, FallsBackToRunfilesUnderBazelTest) {
   EXPECT_EXIT(
       {
         unsetenv("WHEELOS_RUNTIME_ROOT");
-        unsetenv("WHEELOS_CONFIG_ROOT");
         setenv("CYBER_PATH", "/nonexistent/legacy_cyber", 1);
         setenv("APOLLO_ROOT_DIR", "/nonexistent/legacy_apollo", 1);
         if (!GlobalData::Instance()->Config().has_run_mode_conf()) {
@@ -75,7 +73,6 @@ TEST(GlobalDataTest, UsesExplicitRuntimeRootConfig) {
 
   EXPECT_EXIT(
       {
-        unsetenv("WHEELOS_CONFIG_ROOT");
         unsetenv("TEST_SRCDIR");
         setenv("WHEELOS_RUNTIME_ROOT", root.c_str(), 1);
         auto* data = GlobalData::Instance();

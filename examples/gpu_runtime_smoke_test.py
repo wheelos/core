@@ -2,6 +2,7 @@
 """Exercise materialized CUDA zero-copy and inference examples in gpu_runtime."""
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -25,6 +26,8 @@ class GpuRuntimeSmokeTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
+        self.runtime = self.directory / "runtime"
+        shutil.copytree(RUNTIME, self.runtime)
         self.runtime_dir = self.directory / "xdg_runtime"
         self.runtime_dir.mkdir(mode=0o700)
         self.processes = []
@@ -32,12 +35,31 @@ class GpuRuntimeSmokeTest(unittest.TestCase):
         self.addCleanup(self.stop)
         self.env = os.environ.copy()
         for key in (
-            "WHEELOS_CONFIG_ROOT",
-            "WHEELOS_ASSET_ROOT",
-            "WHEELOS_RUNTIME_LIBRARY_PATH",
+            "WHEELOS_RUNTIME_ROOT",
             "GLOG_log_dir",
+            "RUNFILES_DIR",
+            "RUNFILES_MANIFEST_FILE",
+            "PYTHONPATH",
         ):
             self.env.pop(key, None)
+        sourced = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1/bin/setup.bash" && env -0',
+                "test",
+                str(self.runtime),
+            ],
+            cwd=self.directory,
+            env=self.env,
+            capture_output=True,
+            check=True,
+        )
+        self.env = dict(
+            item.decode().split("=", 1)
+            for item in sourced.stdout.split(b"\0")
+            if item and b"=" in item
+        )
         self.env["XDG_RUNTIME_DIR"] = str(self.runtime_dir)
         self.env["GLOG_logtostderr"] = "1"
         self.env["CYBER_IP"] = "127.0.0.1"
@@ -48,7 +70,7 @@ class GpuRuntimeSmokeTest(unittest.TestCase):
         log = tempfile.TemporaryFile(mode="w+")
         self.logs.append(log)
         process = subprocess.Popen(
-            [str(RUNTIME / args[0]), *args[1:]],
+            [str(self.runtime / args[0]), *args[1:]],
             cwd=self.directory,
             env=self.env,
             stdout=log,
@@ -96,13 +118,11 @@ class GpuRuntimeSmokeTest(unittest.TestCase):
         image = self.directory / "red.ppm"
         image.write_bytes(b"P6\n64 64\n255\n" + bytes((255, 0, 0)) * (64 * 64))
 
-        listener, listener_log = self.start(
-            "bin/modules/gpu_examples/gpu_inference_listener", "1"
+        listener, listener_log = self.start("bin/gpu_inference_listener", "1")
+        talker, talker_log = self.start("bin/gpu_inference_talker", str(image), "5")
+        self.assertEqual(
+            talker.wait(timeout=40), 0, (talker_log.seek(0), talker_log.read())[1]
         )
-        talker, talker_log = self.start(
-            "bin/modules/gpu_examples/gpu_inference_talker", str(image), "5"
-        )
-        self.assertEqual(talker.wait(timeout=40), 0, (talker_log.seek(0), talker_log.read())[1])
         self.wait_for(listener, listener_log, "Inference frame=4 class=1")
         listener.send_signal(signal.SIGINT)
         self.assertEqual(listener.wait(timeout=15), 0)
@@ -111,8 +131,8 @@ class GpuRuntimeSmokeTest(unittest.TestCase):
         self.assertIn("Received 5 frames; inference errors=0", output)
 
     def test_gpu_talker_and_listener(self):
-        listener, listener_log = self.start("bin/modules/gpu_examples/gpu_listener")
-        talker, talker_log = self.start("bin/modules/gpu_examples/gpu_talker")
+        listener, listener_log = self.start("bin/gpu_listener")
+        talker, talker_log = self.start("bin/gpu_talker")
         self.wait_for(talker, talker_log, "GPU Talker initialized.")
         self.wait_for(listener, listener_log, "Received frame ")
         talker.send_signal(signal.SIGINT)

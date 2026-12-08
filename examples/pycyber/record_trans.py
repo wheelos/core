@@ -20,8 +20,7 @@
 
 import sys
 
-from pycyber import cyber
-from pycyber import record
+from pycyber import cyber, record
 
 
 def test_record_trans(reader_path, writer_path):
@@ -30,9 +29,9 @@ def test_record_trans(reader_path, writer_path):
     """
     fwriter = record.RecordWriter()
     if not fwriter.open(writer_path):
-        print('Failed to open record writer!')
+        print("Failed to open record writer!")
         return
-    print('+++ Begin to trans +++')
+    print("+++ Begin to trans +++")
 
     fread = record.RecordReader(reader_path)
     count = 0
@@ -42,17 +41,17 @@ def test_record_trans(reader_path, writer_path):
         fwriter.write_channel(channelname, datatype, desc)
         fwriter.write_message(channelname, msg, timestamp)
         count += 1
-    print('-' * 80)
-    print('Message count: %d' % count)
-    print('Channel info: ')
+    print("-" * 80)
+    print("Message count: %d" % count)
+    print("Channel info: ")
     channel_list = fread.get_channellist()
-    print('Channel count: %d' % len(channel_list))
+    print("Channel count: %d" % len(channel_list))
     print(channel_list)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     if len(sys.argv) < 3:
-        print('Usage: %s <input.record> <output.record>' % sys.argv[0])
+        print("Usage: %s <input.record> <output.record>" % sys.argv[0])
         sys.exit(1)
 
     cyber.init()

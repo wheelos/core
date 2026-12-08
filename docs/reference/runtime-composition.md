@@ -1,111 +1,235 @@
-# Runtime modules and products
+# Runtime modules and applications
 
-`cc_binary` compiles a component or executable. A DAG selects components and
-their inputs; a Launch file selects processes and DAGs. `runtime_module`
-declares what one module contributes, while `runtime_product` selects modules
-and assembles one relocatable runtime. Neither declaration starts a process.
+WheelOS builds application runtimes with two Bazel declarations:
 
-For a complete runnable first component, start with
-[component development](../guides/component-development.md). The existing
-[examples BUILD](../../examples/BUILD) composes separate C++ sub-example
-modules and Python into one CPU product and keeps the GPU product separate.
+- `cyber_module` describes one algorithm or application module.
+- `cyber_runtime` assembles Core plus selected modules into one runtime directory.
 
-## `runtime_module`
+Neither declaration starts a process.
 
-Load `runtime_module` from `//runtime:runtime.bzl` inside Core, or from the
-configured Core repository in a downstream workspace. `name` is required and is
-used directly as the module's runtime namespace; the contribution fields default
-to empty.
+The `//:robot` and `//:core` targets use these declarations. Downstream
+repositories must migrate their module declarations to the same API.
+These are Cyber runtime build declarations, not commands users run. The
+`cyber_` names match the runtime and its native tools. Keep these names rather
+than introducing a second `core_` naming scheme: algorithm modules are not
+necessarily Core itself, and `core_module` and `core_runtime` are not exposed
+aliases.
+
+## `cyber_module`
+
+Load `cyber_module` from `@wheelos_core//cyber:runtime.bzl`.
+
+```python
+load("@wheelos_core//cyber:runtime.bzl", "cyber_module")
+
+cyber_module(
+    name = "localization",
+    components = [":liblocalization.so"],
+    executables = [":localization_tool"],
+    confs = glob(["conf/**"]),
+    dags = glob(["dag/**"]),
+    launches = glob(["launch/**"]),
+    assets = glob(["assets/**"]),
+)
+```
 
 | Field | Meaning |
 | --- | --- |
-| `name` | Bazel target name and runtime namespace, such as `hello`; one safe path segment and unique within a product. |
-| `components` | Labels of component libraries. Their outputs go under `lib/components/<name>/`; declared runfiles and shared-library dependencies are collected. Explicit empty targets fail analysis. A DAG still selects what to load. |
-| `executables` | Executable targets, such as tools or Python launchers. They go under `bin/modules/<name>/` with runtime wrappers and declared runfiles. They are not started automatically. |
-| `confs` | Configuration file targets placed under `conf/<name>/` by basename. |
-| `dags` | DAG file targets placed under `dag/<name>/` by basename. |
-| `launches` | Launch file targets placed under `launch/<name>/` by basename. |
-| `files` | Explicit mapping of labels to runtime-relative destinations for nested subtrees, renames, or other module-owned assets. |
-| `resources` | `runtime_resources` targets containing classified multi-directory resource trees for this module. |
+| `name` | Module name used for documentation and module namespace. |
+| `components` | Shared-library targets. Libraries are collected into runtime `lib/`. |
+| `executables` | Native or Python executable targets. Executables are collected into runtime `bin/`. |
+| `confs` | Configuration files collected under runtime `conf/`. |
+| `dags` | DAG files collected under runtime `dag/`. |
+| `launches` | Launch files collected under runtime `launch/`. |
+| `assets` | Models, maps, fixtures, and other resources collected under runtime `assets/`. |
 
-The standard Bazel attributes `visibility`, `testonly`, and `tags` also apply.
-Private attributes such as `_empty_file` are implementation details.
+These lists preserve paths below the first matching category directory under
+the module name, including for external labels; when no matching directory is
+present they use the basename. Use `files` for explicit runtime-relative
+destinations. Generated runtime paths must remain safe, relative, and unique.
 
-For most modules, `confs`, `dags`, and `launches` avoid repeating paths or
-filenames. Use `files` when preserving subdirectories or renaming targets:
+## `cyber_runtime`
 
-```starlark
-files = {
-    ":hello_tree": "conf/hello/profiles/",
-    ":custom.yaml": "conf/hello/renamed.yaml",
+Load `cyber_runtime` from `@wheelos_core//cyber:runtime.bzl`.
+
+```python
+load("@wheelos_core//cyber:runtime.bzl", "cyber_runtime")
+
+cyber_runtime(
+    name = "robot",
+    modules = [
+        "@localization//:localization",
+        "@perception//:perception",
+        "@control//:control",
+    ],
+)
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Runtime Bazel target and output directory name. |
+| `modules` | Module contributions to assemble. |
+| `files` | Optional product-owned label-to-destination mappings. |
+
+The target produces a directory containing:
+
+```text
+bazel-bin/robot/
+├── bin/
+├── lib/
+├── conf/
+├── dag/
+├── launch/
+└── assets/
+```
+
+For a product in this checkout, build and run it with:
+
+```bash
+bazel build //:robot
+source bazel-bin/robot/bin/setup.bash
+cyber_launch start launch/robot/robot.launch
+```
+
+For one DAG:
+
+```bash
+mainboard -d dag/localization/localization.dag
+```
+
+## Bzlmod version ownership
+
+Bzlmod is the dependency authority for Core and algorithms:
+
+- application and algorithm repositories declare Core and shared library
+  dependencies through `MODULE.bazel`,
+- the top-level application selects module versions,
+- Bazel builds one dependency graph for the runtime,
+- packaging does not download undeclared models or dependencies.
+
+Container-specific system libraries, such as TensorRT and CUDA, come from the
+development or release container. Repositories must not add ad hoc host package
+installs to make a runtime work.
+
+## Relocation
+
+The runtime directory may be moved without changing DAG or Launch files.
+Source its setup after moving it to select its libraries and Python imports.
+Native C++ tools can also discover the runtime root from their executable
+location, but runtime libraries currently require the sourced environment.
+
+Source a runtime setup to configure shell `PATH`, Python imports, and optional
+library search paths:
+
+```bash
+source /path/to/runtime/bin/setup.bash
+```
+
+`WHEELOS_RUNTIME_ROOT` selects the complete runtime, including configuration
+and assets. Launch processes use that same root.
+
+For detailed layout and lookup rules, see
+[WheelOS runtime layout](../../runtime/README.md).
+
+## How runtime resources are loaded
+
+The following paths are runtime-relative, not relative to the shell's working
+directory or to the file containing the reference:
+
+1. `bin/setup.bash` selects the runtime by setting `WHEELOS_RUNTIME_ROOT`,
+   `PATH`, `LD_LIBRARY_PATH`, and `PYTHONPATH`. A native executable can infer
+   the root from `/proc/self/exe` when it lives in `bin/` and the root has
+   `conf/cyber.pb.conf`; `cyber_launch` requires the environment to be sourced.
+2. `cyber_launch start launch/robot/robot.launch` resolves and parses the
+   Launch XML, groups library modules by process, and starts `mainboard` with
+   their `dag_conf` entries. A bare Launch filename is looked up under
+   `launch/`.
+3. `mainboard` resolves each DAG, parses its protobuf text, loads the
+   `module_library` shared library and instantiates its registered component
+   classes. A bare DAG filename is looked up under `dag/`; a bare library
+   filename is looked up under `lib/`. A relative library path containing
+   directories is relative to the runtime root.
+4. Component initialization resolves `config_file_path` and
+   `flag_file_path` from the DAG. The flag file is passed to gflags; the
+   component reads its configuration explicitly, for example by calling
+   `GetProtoConfig(&config)` in `Init()`. Cyber's own default configuration
+   is `conf/cyber.pb.conf`.
+5. Application code resolves model, map or other asset keys through
+   `apollo::cyber::common::ResourceManager::ResolveAssetPath`. The key is
+   relative to `assets/`; the API returns a path, and the application or its
+   library still performs the actual model or data load.
+
+For example, a module named `localization` contributing
+`conf/localization.pb.txt`, `conf/localization.flags`, `dag/localization.dag`, and
+`assets/models/model.bin` produces:
+
+```text
+conf/localization/localization.pb.txt
+conf/localization/localization.flags
+dag/localization/localization.dag
+assets/localization/models/model.bin
+```
+
+A Launch file can select the DAG:
+
+```xml
+<cyber>
+  <module>
+    <name>localization</name>
+    <dag_conf>dag/localization/localization.dag</dag_conf>
+    <process_name>localization</process_name>
+  </module>
+</cyber>
+```
+
+For an illustrative registered `LocalizationComponent`, the DAG can declare:
+
+```protobuf
+module_config {
+  module_library: "liblocalization.so"
+  components {
+    class_name: "LocalizationComponent"
+    config {
+      name: "localization"
+      config_file_path: "conf/localization/localization.pb.txt"
+      flag_file_path: "conf/localization/localization.flags"
+    }
+  }
 }
 ```
 
-For `files`, an exact destination requires one output file; a destination ending
-in `/` retains each ordinary output's basename. Directory artifacts preserve
-their subtrees.
+Supply reader entries matching the component's message inputs, if any. In
+`Init()`, the component can parse the declared protobuf configuration with
+`GetProtoConfig(&config)`. To find the model in component code:
 
-Module-owned destinations include `conf/<module>/`, `dag/<module>/`,
-`launch/<module>/`, `share/<module>/`, `lib/components/<module>/`,
-`bin/modules/<module>/`, `assets/<module>/`, and `assets/models/<module>/`.
-The shared Cyber configuration belongs to the product layout, not a module.
-Unsafe paths and conflicting destinations fail.
+```cpp
+#include <string>
 
-### `runtime_resources`
+#include "cyber/common/resource_manager.h"
 
-This separate rule classifies explicitly declared `files` by recognized source
-path segments such as `conf`, `dag`, `launch`, `models`, `assets`, `tools`,
-and `share`. It retains the path after the recognized segment within the
-module namespace; unclassified files become assets. Its `module_name` must
-match the owning `runtime_module`'s `name`. Optional `namespace` defaults to
-`module_name` and must equal it or be beneath it. `legacy_models` currently
-defaults to `True`, adding a `models/` compatibility copy as well as
-`assets/models/`; new modules can set it to `False`. Classification does not
-replace declaring the actual inputs.
+std::string model_path;
+if (!apollo::cyber::common::ResourceManager::ResolveAssetPath(
+        "localization/models/model.bin", &model_path)) {
+  return false;
+}
+// Pass model_path to the model loader.
+```
 
-## `runtime_product`
+The target using this header depends on
+`@wheelos_core//cyber/common:resource_manager`. For protobuf config and asset
+files, `ResourceManager` also provides `LoadConfigProto` and `LoadAssetProto`.
+Component config and flag paths starting with `assets/` use the asset resolver.
 
-Load `runtime_product` from `//runtime:product.bzl` inside Core, or from the
-configured Core repository downstream.
+Relative config and asset lookup rejects parent traversal and symlinks that
+escape the relevant root; missing or unreadable resources fail explicitly.
+Config, DAG, Launch and library paths may also be explicit absolute paths;
+`ResolveAssetPath` accepts only safe keys relative to `assets/`.
 
-| Field | Meaning |
-| --- | --- |
-| `name` | Required Bazel target name and prefix for generated targets. |
-| `modules` | Required list of `runtime_module` targets; an empty list creates a Core tools-only product. |
-| `files` | Product-owned label-to-destination mappings, such as product-wide Launch and configuration. Exact matching `conf/`, `dag/`, or `launch/` module files can be overridden. Reserved Core destinations and other conflicts are not silently replaced. |
-| `default_dag` | Optional runtime-relative default DAG key. |
-| `default_launch` | Optional runtime-relative default Launch key. It is mutually exclusive with `default_dag`. With neither default, pass `--dag` or `--launch` when running. |
-| `cyber_conf` | Optional replacement for Core's shared Cyber configuration file group. Omitting it uses Core's default; a replacement must provide the necessary configuration files, including `cyber.pb.conf`. |
-| `required_assets` | Asset-root-relative keys mapped to reviewed SHA-256 digests. Files must exist and match before mainboard starts. This does not download assets. |
-| `required_configs` | Keys required in explicitly configured external `WHEELOS_CONFIG_ROOT` directories; a runtime-bundled default cannot satisfy this requirement. |
-| `package_file_name` | Optional tar.gz name; defaults to `<name>.tar.gz`. |
-| `visibility` | Optional Bazel visibility, applied to all generated targets. |
-| `testonly` | Defaults to `False`; marks the generated targets as test-only. |
-| `tags` | Defaults to `[]`; applied to the generated targets. |
-
-For `name = "runtime"`, the macro declares `:runtime` (runtime tree),
-`:runtime_run`, `:runtime_files` (via `runtime_package_files`, package inputs),
-`:runtime_package` (tar.gz), and `:runtime_install`. Bazel executes the
-requested target and its dependencies; it does not automatically run, package,
-or install the product. The installed and extracted tree uses the same layout as
-the source-built runtime.
-
-Each product gets one Core tool set and shared configuration, plus its selected
-module contributions. Compose modules rather than nesting products. A module
-may contain multiple components, and a product may use multiple processes.
-Multiple processes still need coordinated Cyber configuration, domain, and
-transport settings.
-
-## Required deployment inputs
-
-`required_assets` keys are relative to `WHEELOS_ASSET_ROOT`, which defaults to
-`<runtime>/assets`. For example, `models/hello/model.onnx` selects
-`<runtime>/assets/models/hello/model.onnx` by default. `required_configs` keys
-are relative to the ordered external directories in `WHEELOS_CONFIG_ROOT`.
-The product records these requirements during assembly; the final mainboard
-environment is checked before starting. Launch uses that check for mainboard
-children, while ordinary module executables, recorder, and monitor do not
-automatically enforce it.
-
-For overlay precedence, detailed runtime layout, relocation, and cross-product
-constraints, see the [runtime contract](../../runtime/README.md).
+The C++ root and resource APIs are implemented in Core's
+`cyber/common/environment.h` and `cyber/common/resource_manager.*`, not
+delegated to a separate `pkgs/common` package. Launch resolution is implemented
+in `cyber/tools/cyber_launch/cyber_launch.py`, and DAG/library loading in
+`cyber/mainboard/module_controller.cc`. Applications can call the Core
+resource API directly; unrelated helpers in other repositories are not part
+of this contract. The Python Launch resolver implements the same root-relative
+contract separately; it does not call the C++ resource manager.

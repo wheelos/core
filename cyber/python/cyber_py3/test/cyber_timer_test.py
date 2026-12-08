@@ -21,8 +21,7 @@
 import time
 import unittest
 
-from cyber.python.cyber_py3 import cyber
-from cyber.python.cyber_py3 import cyber_timer
+from pycyber import cyber, cyber_timer
 
 
 class TestCyberTimer(unittest.TestCase):
@@ -41,7 +40,7 @@ class TestCyberTimer(unittest.TestCase):
         cyber.shutdown()
 
     def func(cls):
-        print('Callback function is called [%d] times.' % cls.count)
+        print("Callback function is called [%d] times." % cls.count)
         cls.count += 1
 
     def test_timer(self):
@@ -50,7 +49,7 @@ class TestCyberTimer(unittest.TestCase):
         time.sleep(1)  # 1s
         ct.stop()
 
-        print('+' * 40 + 'test set_option' + '+' * 40)
+        print("+" * 40 + "test set_option" + "+" * 40)
         ct2 = cyber_timer.Timer()  # 10ms
         ct2.set_option(100, self.func, 0)
         ct2.start()
@@ -58,6 +57,6 @@ class TestCyberTimer(unittest.TestCase):
         ct2.stop()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()
     # TODO(xiaoxq): It crashes here.

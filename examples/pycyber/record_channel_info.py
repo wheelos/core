@@ -20,8 +20,8 @@
 
 import sys
 
-from pycyber import cyber
-from pycyber import record
+from pycyber import cyber, record
+
 from cyber.proto import record_pb2
 
 
@@ -33,30 +33,26 @@ def print_channel_info(file_path):
     header = record_pb2.Header()
     header.ParseFromString(header_msg)
 
-    print('\n++++++++++++Begin Channel Info Statistics++++++++++++++')
-    print('-' * 40)
-    print(
-        'record version: [%d:%d]' %
-        (header.major_version, header.minor_version))
-    print('record message_number: %s' % str(header.message_number))
-    print('record file size(Byte): %s' % str(header.size))
-    print('chunk_number: %d' % header.chunk_number)
-    print('channel count: %d' % len(channels))
-    print('-' * 40)
+    print("\n++++++++++++Begin Channel Info Statistics++++++++++++++")
+    print("-" * 40)
+    print("record version: [%d:%d]" % (header.major_version, header.minor_version))
+    print("record message_number: %s" % str(header.message_number))
+    print("record file size(Byte): %s" % str(header.size))
+    print("chunk_number: %d" % header.chunk_number)
+    print("channel count: %d" % len(channels))
+    print("-" * 40)
     count = 0
     for channel in channels:
         desc = freader.get_protodesc(channel)
         count += 1
-        print(
-            'Channel: %s, count: %d, desc size: %d' %
-            (channel, count, len(desc)))
+        print("Channel: %s, count: %d, desc size: %d" % (channel, count, len(desc)))
         # print(desc)
     print("++++++++++++Finish Channel Info Statistics++++++++++++++\n")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print('Usage: %s record_file' % sys.argv[0])
+        print("Usage: %s record_file" % sys.argv[0])
         sys.exit(0)
 
     cyber.init()

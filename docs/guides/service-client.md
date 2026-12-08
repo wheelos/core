@@ -10,8 +10,8 @@ This guide shows how to define a service and call it from a client process.
 
 ## Repository references
 
-- `cyber/python/cyber_py3/examples/service.py`
-- `cyber/python/cyber_py3/examples/client.py`
+- `examples/pycyber/service.py`
+- `examples/pycyber/client.py`
 - `examples/service.cc`
 
 ## Concept
@@ -21,9 +21,11 @@ A service exposes a callable API, and a client sends a request and receives a re
 ## Python example flow
 
 ```bash
-use-runtime //examples:runtime
+bazel build //examples:robot
+source bazel-bin/examples/robot/bin/setup.bash
 example service
-# In a second container terminal (active runtime loads automatically):
+# In a second container terminal:
+source /workspace/bazel-bin/examples/robot/bin/setup.bash
 example client
 ```
 

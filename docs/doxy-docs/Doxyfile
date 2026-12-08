@@ -1,6 +1,6 @@
 PROJECT_NAME      = "wheelos_core"
 XML_OUTPUT        = xml
-INPUT             =  ../../cyber/cyber.h ../../cyber/init.h ../../cyber/node ../../cyber/record ../../cyber/time ../../cyber/timer ../../cyber/component ../../cyber/logger ../../cyber/parameter ../../cyber/service ../../cyber/service_discovery ../../cyber/python/cyber_py3
+INPUT             =  ../../cyber/cyber.h ../../cyber/init.h ../../cyber/node ../../cyber/record ../../cyber/time ../../cyber/timer ../../cyber/component ../../cyber/logger ../../cyber/parameter ../../cyber/service ../../cyber/service_discovery ../../cyber/python/pycyber
 FILE_PATTERNS     = *.h *.py
 RECURSIVE         = YES
 GENERATE_LATEX    = NO

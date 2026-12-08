@@ -16,7 +16,7 @@ This baseline covers:
 - `bazel build //cyber //:core_deb`
 - `//cyber/message/...`
 - `//cyber/python/cyber_py3/test:all`
-- `//cyber/python/cyber_py3/examples:examples_smoke_test`
+- `//examples/pycyber:examples_smoke_test`
 - `//cyber/transport/integration_test:rtps_transceiver_test`
 - `//cyber/transport/rtps:rtps_test`
 - `//tests/integration_test:examples_regression_tests`

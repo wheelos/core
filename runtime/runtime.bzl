@@ -1,7 +1,6 @@
 """Source-built, relocatable Cyber runtime contributions and products."""
 
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
-load("@rules_pkg//pkg:providers.bzl", "PackageFilegroupInfo", "PackageFilesInfo")
 load("@rules_python//python:py_info.bzl", "PyInfo")
 
 RuntimeModuleInfo = provider(
@@ -10,15 +9,7 @@ RuntimeModuleInfo = provider(
         "name": "Stable module name.",
         "entries": "List of (File, relative installation destination) pairs.",
         "libraries": "Declared transitive shared libraries.",
-        "executables": "Module executable destinations requiring environment wrappers.",
-    },
-)
-
-RuntimeResourcesInfo = provider(
-    doc = "Namespaced resource files contributed by one module.",
-    fields = {
-        "module_name": "Owning module.",
-        "entries": "List of (File, destination) pairs.",
+        "executables": "Module executable destinations.",
     },
 )
 
@@ -47,16 +38,15 @@ def _owned(name, destination):
     _safe_key(destination)
     if destination.startswith("share/core/"):
         fail("reserved core runtime destination: " + destination)
+    if destination.startswith("assets/models/") and not destination.startswith("assets/models/" + name + "/"):
+        fail("module %s cannot own %s" % (name, destination))
     prefixes = [
         "conf/" + name + "/",
         "dag/" + name + "/",
         "launch/" + name + "/",
         "share/" + name + "/",
-        "lib/components/" + name + "/",
-        "bin/modules/" + name + "/",
         "assets/" + name + "/",
         "assets/models/" + name + "/",
-        "models/" + name + "/",  # Explicit compatibility with older model keys.
     ]
     if not any([destination.startswith(prefix) for prefix in prefixes]):
         fail("module %s cannot own %s; shared Cyber configuration is owned by runtime_layout" % (name, destination))
@@ -79,6 +69,26 @@ def _mapped_files(mapping):
                 path = destination + file.basename if destination.endswith("/") else destination
             entries.append((file, path))
     return entries
+
+def runtime_category_path(short_path, category):
+    """Return a file's path below its first category directory, or its basename.
+
+    Args:
+        short_path: Source file's Bazel short path.
+        category: Category directory name.
+
+    Returns:
+        A safe runtime-relative path.
+    """
+    parts = short_path.split("/")
+    if parts[0] == "..":
+        parts = parts[2:]
+    relative = [parts[-1]]
+    for i in range(len(parts) - 1):
+        if parts[i] == category:
+            relative = parts[i + 1:]
+            break
+    return _safe_key("/".join(relative))
 
 def _runfile_path(path, workspace, root = False):
     if path.startswith("../"):
@@ -126,42 +136,42 @@ def _libraries(targets):
     return depset(libraries)
 
 def _module_impl(ctx):
-    name = ctx.label.name
+    name = ctx.attr.module_name or ctx.label.name
     _module_name(name)
     entries = _mapped_files(ctx.attr.files)
+    for _, destination in entries:
+        _owned(name, destination)
     for targets, prefix in [
         (ctx.attr.confs, "conf/%s/" % name),
         (ctx.attr.dags, "dag/%s/" % name),
         (ctx.attr.launches, "launch/%s/" % name),
+        (ctx.attr.assets, "assets/%s/" % name),
     ]:
         for target in targets:
             for file in target[DefaultInfo].files.to_list():
                 if file.is_directory:
                     fail("runtime directory input must use files mapping: " + str(target.label))
-                entries.append((file, prefix + file.basename))
+                entries.append((file, prefix + runtime_category_path(file.short_path, prefix.split("/")[0])))
     executables = []
     for target in ctx.attr.components:
         files = target[DefaultInfo].files.to_list()
         if not files:
             fail("runtime component target produced no files: " + str(target.label))
         for file in files:
-            entries.append((file, "lib/components/%s/%s" % (name, file.basename)))
+            destination = "lib/" + file.basename
+            entries.append((file, destination))
         entries += _runfiles(target, "share/" + name + "/runfiles", ctx.workspace_name, ctx.file._empty_file)
     for target in ctx.attr.executables:
         executable = target[DefaultInfo].files_to_run.executable
         if not executable:
             fail("runtime executable target has no executable: " + str(target.label))
-        destination = "bin/modules/%s/%s" % (name, executable.basename)
+        destination = "bin/" + executable.basename
         entries.append((executable, destination))
         executables.append(destination)
         entries += _runfiles(target, destination + ".runfiles", ctx.workspace_name, ctx.file._empty_file)
-    for target in ctx.attr.resources:
-        info = target[RuntimeResourcesInfo]
-        if info.module_name != name:
-            fail("runtime resources belong to %s, not %s" % (info.module_name, name))
-        entries += info.entries
     for _, destination in entries:
-        _owned(name, destination)
+        if not (destination.startswith("bin/") or destination.startswith("lib/")):
+            _owned(name, destination)
     libraries = _libraries(ctx.attr.components + ctx.attr.executables)
     return [
         RuntimeModuleInfo(name = name, entries = entries, libraries = libraries, executables = executables),
@@ -172,61 +182,14 @@ runtime_module = rule(
     implementation = _module_impl,
     attrs = {
         "components": attr.label_list(allow_files = True),
+        "module_name": attr.string(),
         "executables": attr.label_list(),
         "confs": attr.label_list(allow_files = True),
         "dags": attr.label_list(allow_files = True),
         "launches": attr.label_list(allow_files = True),
+        "assets": attr.label_list(allow_files = True),
         "files": attr.label_keyed_string_dict(allow_files = True),
-        "resources": attr.label_list(providers = [RuntimeResourcesInfo]),
         "_empty_file": attr.label(default = Label("//runtime:empty"), allow_single_file = True),
-    },
-)
-
-def _resources_impl(ctx):
-    name = ctx.attr.module_name
-    _module_name(name)
-    namespace = ctx.attr.namespace or name
-    _safe_key(namespace)
-    if namespace != name and not namespace.startswith(name + "/"):
-        fail("runtime resource namespace must belong to module " + name)
-    entries = []
-    for file in ctx.files.files:
-        path = file.short_path
-        parts = path.split("/")[2:] if path.startswith("../") else path.split("/")
-        category = ""
-        tail = file.basename
-        for index, part in enumerate(parts):
-            if part in ["conf", "dag", "launch", "models", "assets", "tools", "share"]:
-                category = part
-                tail = "/".join(parts[index + 1:])
-                break
-        if category == "assets" and tail.startswith("models/"):
-            category = "models"
-            tail = tail[len("models/"):]
-        if category == "models":
-            entries.append((file, "assets/models/" + namespace + "/" + tail))
-            if ctx.attr.legacy_models:
-                entries.append((file, "models/" + namespace + "/" + tail))
-        elif category in ["conf", "dag", "launch", "share"]:
-            entries.append((file, category + "/" + namespace + "/" + tail))
-        elif category == "tools":
-            entries.append((file, "bin/modules/" + namespace + "/" + tail))
-        else:
-            entries.append((file, "assets/" + namespace + "/" + tail))
-    for _, destination in entries:
-        _owned(name, destination)
-    return [
-        RuntimeResourcesInfo(module_name = name, entries = entries),
-        DefaultInfo(files = depset(ctx.files.files)),
-    ]
-
-runtime_resources = rule(
-    implementation = _resources_impl,
-    attrs = {
-        "module_name": attr.string(mandatory = True),
-        "namespace": attr.string(),
-        "files": attr.label_list(allow_files = True),
-        "legacy_models": attr.bool(default = True),
     },
 )
 
@@ -234,23 +197,11 @@ def _overridable_module_config(destination):
     return any([destination.startswith(prefix) for prefix in ["conf/", "dag/", "launch/"]])
 
 def _layout_impl(ctx):
-    if ctx.attr.default_dag and ctx.attr.default_launch:
-        fail("default_dag and default_launch are mutually exclusive")
-    for value in [ctx.attr.default_dag, ctx.attr.default_launch]:
-        if value:
-            _safe_key(value)
-    for key in ctx.attr.required_assets.keys() + ctx.attr.required_configs:
-        _safe_key(key)
-        if key.endswith("/"):
-            fail("required runtime key must name a file: " + key)
-    for digest in ctx.attr.required_assets.values():
-        if len(digest) != 64 or any([char not in "0123456789abcdefABCDEF" for char in digest.elems()]):
-            fail("required asset digest must be SHA-256 hex: " + digest)
     modules = []
     product_entries = _mapped_files(ctx.attr.files)
     product_overrides = {}
     for file, destination in product_entries:
-        if destination.startswith("bin/") or destination in ["conf/runtime.json", "conf/core/runtime.env"] or destination.startswith("share/core/"):
+        if destination.startswith("bin/") or destination.startswith("share/core/"):
             fail("reserved core runtime destination: " + destination)
         if _overridable_module_config(destination) and not file.is_directory:
             product_overrides[destination] = True
@@ -272,6 +223,8 @@ def _layout_impl(ctx):
         entries.append((file, "conf/" + file.basename))
     tool_targets = ctx.attr.tools.keys()
     for target, destination in ctx.attr.tools.items():
+        if destination.endswith(".py"):
+            destination = destination[:-3]
         _safe_key(destination)
         executable = target[DefaultInfo].files_to_run.executable
         files = target[DefaultInfo].files.to_list()
@@ -281,7 +234,7 @@ def _layout_impl(ctx):
         entries += _runfiles(target, destination + ".runfiles", ctx.workspace_name, ctx.file._empty_file)
     python_imports = []
     for target in ctx.attr.python_runtime:
-        entries += _runfiles(target, "python", ctx.workspace_name, ctx.file._empty_file)
+        entries += _runfiles(target, "lib/python", ctx.workspace_name, ctx.file._empty_file)
         if PyInfo in target:
             python_imports += target[PyInfo].imports.to_list()
         libraries.append(_libraries([target]))
@@ -294,10 +247,6 @@ def _layout_impl(ctx):
         "files": [[file.path, destination] for file, destination in entries],
         "libraries": [file.path for file in library_files],
         "modules": modules,
-        "default_dag": ctx.attr.default_dag,
-        "default_launch": ctx.attr.default_launch,
-        "required_assets": ctx.attr.required_assets,
-        "required_configs": ctx.attr.required_configs,
         "executables": executables,
         "python_imports": sorted(depset(python_imports).to_list()),
     }))
@@ -322,10 +271,6 @@ runtime_layout = rule(
         "modules": attr.label_list(providers = [RuntimeModuleInfo]),
         "files": attr.label_keyed_string_dict(allow_files = True),
         "cyber_conf": attr.label(default = Label("//cyber:cyber_conf"), allow_files = True),
-        "default_dag": attr.string(),
-        "default_launch": attr.string(),
-        "required_assets": attr.string_dict(),
-        "required_configs": attr.string_list(),
         "tools": attr.label_keyed_string_dict(
             allow_files = True,
             default = {
@@ -344,63 +289,27 @@ runtime_layout = rule(
     },
 )
 
-def _run_impl(ctx):
-    root = ctx.attr.runtime[RuntimeLayoutInfo].root
-    launcher = ctx.actions.declare_file(ctx.label.name + ".bash")
-    key = _runfile_key(root, ctx.workspace_name)
-    ctx.actions.write(launcher, """#!/usr/bin/env bash
-set -euo pipefail
-runfiles="${RUNFILES_DIR:-$0.runfiles}"
-root="$runfiles/%s"
-exec python3 "$root/share/core/runtime_entry.py" "$@"
-""" % key, is_executable = True)
-    return [DefaultInfo(executable = launcher, runfiles = ctx.runfiles(files = [root]))]
-
-runtime_run = rule(
-    implementation = _run_impl,
-    executable = True,
-    attrs = {"runtime": attr.label(mandatory = True, providers = [RuntimeLayoutInfo])},
-)
-
-def _package_impl(ctx):
+def _archive_impl(ctx):
     info = ctx.attr.runtime[RuntimeLayoutInfo]
-    root = info.root
-    executable_tree = ctx.actions.declare_directory(ctx.label.name + ".executables")
-    data_tree = ctx.actions.declare_directory(ctx.label.name + ".data")
+    archive = ctx.actions.declare_file(ctx.label.name + ".tar")
     ctx.actions.run(
         executable = ctx.executable._materializer,
-        arguments = ["--package", "--modes", info.modes.path, root.path, executable_tree.path, data_tree.path],
-        inputs = [root, info.modes],
+        arguments = ["--archive", "--modes", info.modes.path, info.root.path, archive.path],
+        inputs = [info.root, info.modes],
         tools = [ctx.attr._materializer[DefaultInfo].files_to_run],
-        outputs = [executable_tree, data_tree],
-        mnemonic = "RuntimePackageModes",
+        outputs = [archive],
+        mnemonic = "RuntimeArchive",
     )
+    return [DefaultInfo(files = depset([archive]))]
 
-    # Distinct equivalent root keys let rules_pkg merge disjoint mode trees.
-    return [
-        PackageFilegroupInfo(
-            pkg_files = [
-                (PackageFilesInfo(dest_src_map = {".": executable_tree}, attributes = {"mode": "0755"}), ctx.label),
-                (PackageFilesInfo(dest_src_map = {"": data_tree}, attributes = {"mode": "0644"}), ctx.label),
-            ],
-            pkg_dirs = [],
-            pkg_symlinks = [],
-        ),
-        DefaultInfo(files = depset([executable_tree, data_tree])),
-    ]
-
-runtime_package_files = rule(
-    implementation = _package_impl,
+runtime_archive = rule(
+    implementation = _archive_impl,
     attrs = {
         "runtime": attr.label(mandatory = True, providers = [RuntimeLayoutInfo]),
-        "_materializer": attr.label(default = Label("//runtime:materialize_runtime"), executable = True, cfg = "exec"),
+        "_materializer": attr.label(
+            default = Label("//runtime:materialize_runtime"),
+            executable = True,
+            cfg = "exec",
+        ),
     },
-)
-
-def _required_impl(ctx):
-    fail(ctx.attr.message)
-
-required_runtime_input = rule(
-    implementation = _required_impl,
-    attrs = {"message": attr.string(default = "Supply the required runtime configuration input.")},
 )

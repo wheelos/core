@@ -138,18 +138,44 @@ class HarnessTest(unittest.TestCase):
             "transport_conf { communication_mode { diff_proc: ICEORYX } }\n"
         )
         candidate = object.__new__(harness.Harness)
-        candidate.work = self.root
-        candidate.resources = resources
-        candidate.env = {"KEEP": "value"}
+        candidate.work = self.root.resolve()
+        candidate.resources = resources.resolve()
+        candidate.env = {
+            "KEEP": "value",
+            "LD_LIBRARY_PATH": str(resources.resolve() / "lib") + ":/external",
+        }
         candidate.wheel_only = False
         env = candidate.mode_environment("SHM")
         self.assertEqual("value", env["KEEP"])
-        copied = Path(env["WHEELOS_CONFIG_ROOT"]) / "conf/cyber.pb.conf"
+        copied = Path(env["WHEELOS_RUNTIME_ROOT"]) / "conf/cyber.pb.conf"
         self.assertIn("diff_proc: SHM", copied.read_text())
         self.assertIn("diff_proc: ICEORYX", config.read_text())
+        self.assertEqual(
+            env["LD_LIBRARY_PATH"],
+            str(copied.parent.parent / "lib") + ":/external",
+        )
         config.write_text("transport_conf {}\n")
         with self.assertRaisesRegex(AssertionError, "explicit diff_proc"):
             candidate.mode_environment("RTPS")
+        self.assertFalse((candidate.work / "RTPS/cyber").exists())
+
+    def test_mode_runtime_never_edits_symlinked_candidate_config(self):
+        resources = (self.root / "installed/cyber").resolve()
+        config = self.root.resolve() / "candidate-conf/cyber.pb.conf"
+        config.parent.mkdir(parents=True)
+        config.write_text("diff_proc: ICEORYX\n")
+        resources.mkdir(parents=True)
+        (resources / "conf").symlink_to(config.parent, target_is_directory=True)
+        candidate = object.__new__(harness.Harness)
+        candidate.work = self.root.resolve()
+        candidate.resources = resources
+        candidate.env = {}
+        candidate.wheel_only = True
+        env = candidate.mode_environment("RTPS")
+        copied = Path(env["WHEELOS_RUNTIME_ROOT"]) / "conf/cyber.pb.conf"
+        self.assertEqual("diff_proc: RTPS\n", copied.read_text())
+        self.assertEqual("diff_proc: ICEORYX\n", config.read_text())
+        self.assertFalse(copied.parent.is_symlink())
 
     def test_native_mainboard_resolves_dag_within_installed_software_root(self):
         self.artifacts()
@@ -160,20 +186,22 @@ class HarnessTest(unittest.TestCase):
             harness.os.environ,
             {
                 "APOLLO_ROOT_DIR": "/apollo",
-                "WHEELOS_CONFIG_ROOT": "/checkout/config",
-                "WHEELOS_ASSET_ROOT": "/checkout/assets",
+                "WHEELOS_RUNTIME_ROOT": "/checkout/runtime",
             },
         ):
             candidate = harness.Harness(self.root, fixtures, self.root / "results")
-        for key in ("APOLLO_ROOT_DIR", "WHEELOS_CONFIG_ROOT", "WHEELOS_ASSET_ROOT"):
+        for key in (
+            "APOLLO_ROOT_DIR",
+            "WHEELOS_RUNTIME_ROOT",
+        ):
             self.assertNotIn(key, candidate.env)
         native = candidate.work / "native/opt/wheelos/core"
         (native / "bin").mkdir(parents=True)
         (native / "bin/setup.bash").touch()
-        (candidate.work / "native/etc/profile.d").mkdir(parents=True)
-        (candidate.work / "native/etc/profile.d/wheelos-core.sh").touch()
         for tool in ("mainboard", "cyber_recorder"):
             (native / "bin" / tool).touch()
+        (native / "conf").mkdir()
+        (native / "conf/cyber.pb.conf").write_text("diff_proc: SHM\n")
         sourced_env = {
             **candidate.env,
             "CYBER_PATH": str(native),
@@ -188,24 +216,30 @@ class HarnessTest(unittest.TestCase):
             mock.patch.object(candidate, "command"),
             mock.patch.object(harness.subprocess, "run", return_value=source_result),
         ):
-            with self.assertRaisesRegex(AssertionError, "must export.*APOLLO_ROOT_DIR"):
+            with self.assertRaisesRegex(
+                AssertionError, "must export.*WHEELOS_RUNTIME_ROOT"
+            ):
                 candidate.install()
             without_root = source_result.stdout
-            source_result.stdout = without_root + b"APOLLO_ROOT_DIR=/apollo\0"
+            source_result.stdout = without_root + b"WHEELOS_RUNTIME_ROOT=/apollo\0"
             with self.assertRaisesRegex(AssertionError, "select the extracted"):
                 candidate.install()
-            source_result.stdout = without_root + f"APOLLO_ROOT_DIR={native}\0".encode()
+            source_result.stdout = (
+                without_root + f"WHEELOS_RUNTIME_ROOT={native}\0".encode()
+            )
             candidate.install()
-        self.assertEqual(str(native), candidate.processes.env["APOLLO_ROOT_DIR"])
+        self.assertEqual(str(native), candidate.processes.env["WHEELOS_RUNTIME_ROOT"])
 
         def start_mainboard(name, command, env):
-            software_root = Path(env["APOLLO_ROOT_DIR"])
-            self.assertEqual(native, software_root)
+            software_root = Path(env["WHEELOS_RUNTIME_ROOT"])
+            self.assertNotEqual(native, software_root)
             self.assertTrue(software_root.is_absolute())
             self.assertTrue(software_root.is_dir())
             dag = Path(command[command.index("-d") + 1])
             self.assertTrue(dag.resolve().is_relative_to(software_root.resolve()))
             self.assertTrue(dag.is_file())
+            self.assertEqual(software_root / "bin/mainboard", command[0])
+            self.assertFalse((native / "dag/installed.dag").exists())
             Path(env["WHEELOS_E2E_COMPONENT_MARKER"]).write_text("1\n2\n3\n4\n5\n")
             return mock.sentinel.mainboard
 

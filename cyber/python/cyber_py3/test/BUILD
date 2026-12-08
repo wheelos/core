@@ -8,7 +8,7 @@ py_test(
     srcs = ["record_test.py"],
     deps = [
         "//cyber/proto:record_py_pb2",
-        "//cyber/python/cyber_py3:record",
+        "//cyber/python/pycyber:record",
     ],
 )
 
@@ -17,7 +17,7 @@ py_test(
     timeout = "short",
     srcs = ["init_test.py"],
     deps = [
-        "//cyber/python/cyber_py3:cyber",
+        "//cyber/python/pycyber:cyber",
     ],
 )
 
@@ -27,7 +27,7 @@ py_test(
     srcs = ["cyber_test.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
+        "//cyber/python/pycyber:cyber",
     ],
 )
 
@@ -36,8 +36,8 @@ py_test(
     timeout = "short",
     srcs = ["parameter_test.py"],
     deps = [
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:parameter",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:parameter",
     ],
 )
 
@@ -46,8 +46,8 @@ py_test(
     timeout = "short",
     srcs = ["cyber_time_test.py"],
     deps = [
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:cyber_time",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:cyber_time",
     ],
 )
 
@@ -56,8 +56,8 @@ py_test(
     timeout = "short",
     srcs = ["cyber_timer_test.py"],
     deps = [
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:cyber_timer",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:cyber_timer",
     ],
 )
 
@@ -67,8 +67,8 @@ py_test(
     srcs = ["shutdown_exit_test.py"],
     deps = [
         "//cyber/proto:unit_test_py_pb2",
-        "//cyber/python/cyber_py3:cyber",
-        "//cyber/python/cyber_py3:cyber_timer",
-        "//cyber/python/cyber_py3:parameter",
+        "//cyber/python/pycyber:cyber",
+        "//cyber/python/pycyber:cyber_timer",
+        "//cyber/python/pycyber:parameter",
     ],
 )

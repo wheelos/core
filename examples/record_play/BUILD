@@ -1,10 +1,10 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//runtime:runtime.bzl", "runtime_module")
+load("//cyber:runtime.bzl", "cyber_module")
 
 package(default_visibility = ["//visibility:public"])
 
-runtime_module(
-    name = "record_play",
+cyber_module(
+    name = "native_module",
     executables = [
         ":pod_image_publisher",
         ":pod_image_subscriber",
@@ -12,6 +12,7 @@ runtime_module(
         ":record_play_example",
         ":record_play_tool_example",
     ],
+    module_name = "record_play",
 )
 
 cc_library(
@@ -90,8 +91,8 @@ cc_test(
     deps = [
         ":record_play_tool",
         "//cyber:init",
-        "@com_google_protobuf//:protobuf",
         "@com_google_googletest//:gtest_main",
+        "@com_google_protobuf//:protobuf",
     ],
 )
 

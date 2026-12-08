@@ -15,39 +15,40 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ****************************************************************************
-# -*- coding: utf-8 -*-
-"""Module for example of talker."""
+
+"""Module for example of timer."""
 
 import time
 
-from pycyber import cyber
-from cyber.proto.unit_test_pb2 import ChatterBenchmark
+from pycyber import cyber, cyber_timer
+
+count = 0
 
 
-def test_talker_class():
-    """
-    Test talker.
-    """
-    msg = ChatterBenchmark()
-    msg.content = "py:talker:send Alex!"
-    msg.stamp = 9999
-    msg.seq = 0
-    print(msg)
-    test_node = cyber.Node("node_name1")
-    g_count = 1
-
-    writer = test_node.create_writer("channel/chatter", ChatterBenchmark, 6)
-    while not cyber.is_shutdown():
-        time.sleep(1)
-        g_count = g_count + 1
-        msg.seq = g_count
-        msg.content = "I am python talker."
-        print("=" * 80)
-        print("write msg -> %s" % msg)
-        writer.write(msg)
+def fun():
+    global count
+    print("cb fun is called:", count)
+    count += 1
 
 
-if __name__ == '__main__':
-    cyber.init("talker_sample")
-    test_talker_class()
+def test_timer():
+    cyber.init()
+    with cyber_timer.Timer(10, fun, 0) as ct:  # 10ms
+        ct.start()
+        time.sleep(1)  # 1s
+        ct.stop()
+        time.sleep(0.5)
+
+    print("+" * 80, "test set_option")
+    with cyber_timer.Timer() as ct2:  # 10ms
+        ct2.set_option(10, fun, 0)
+        ct2.start()
+        time.sleep(1)  # 1s
+        ct2.stop()
+        time.sleep(0.5)
+
     cyber.shutdown()
+
+
+if __name__ == "__main__":
+    test_timer()

@@ -12,42 +12,51 @@ The persistent container uses the invoking UID/GID, private IPC and reusable
 caches; entering it again opens another shell in the same IPC namespace.
 The image must be available locally. See [container images](../../docker/README.md)
 for GPU and test selection, image updates and local builds.
-Activate the CPU example product once inside the container:
+Build and activate the CPU example runtime:
 
 ```bash
-use-runtime //examples:runtime
+bazel build //:robot
+source bazel-bin/robot/bin/setup.bash
+cyber_launch start launch/robot/robot.launch
 ```
 
-Every interactive shell in the container remembers the active runtime
-automatically (`use-runtime --clear` disables it, and Bazel invocations stay
-isolated from runtime environment variables).
-
-In the first terminal run:
+The example launch starts the timer component. To debug a single DAG instead:
 
 ```bash
-cyber_launch start launch/common_component_example/common.launch
-# Or directly: mainboard -d dag/common_component_example/common.dag
+mainboard -d dag/timer_component_example/timer.dag
 ```
 
-In two other terminals entering the container (`bash docker/enter_container.sh`),
-the environment is already active—run `channel_test_writer` and
-`channel_prediction_writer` directly. The component logs
-`Start common component Proc` when it receives both streams. Stop each process
-with Ctrl+C.
+Each shell needs the selected runtime setup. A new development-container shell
+automatically sources `bazel-bin/robot/bin/setup.bash` if it already exists;
+the shell in which the first build just finished still needs the explicit
+`source` above. Ordinary Linux users source the setup themselves.
 
-The runtime is relocatable: `//examples:runtime_package` produces a tarball,
-and `bazel run --config=ci //examples:runtime_install -- --destdir=/path/to/runtime`
-installs the identical layout (load it with `source /path/to/runtime/bin/setup.bash`
-or activate it inside the container via `use-runtime --path /path/to/runtime`).
-Both provide `bin/setup.bash`, `bin/run`, `bin/commands/`,
-`bin/modules/<module>/`, and the same DAG/launch paths. Installation does not
-start processes. Single-component examples under `examples/common_component_example`
-and `examples/timer_component_example` also define their own `:runtime` product
-targets for isolated builds.
+For the message-triggered common component, see the
+[common example](../../examples/common_component_example/README.md): it needs
+both example writers before `Proc()` runs.
 
-Python examples share one packaged launcher. With the runtime active, run
-`example listener` and `example talker` in separate terminals (or directly via
-`"$WHEELOS_RUNTIME_ROOT/bin/modules/python_examples/example"`).
+The runtime is relocatable. The same application directory can be left under
+`bazel-bin/`, copied to another path, extracted from a tarball, or installed
+by a Debian package:
+
+```text
+<runtime>/
+├── bin/
+├── lib/
+├── conf/
+├── dag/
+├── launch/
+└── assets/
+```
+
+Every location uses the same commands after sourcing `bin/setup.bash`.
+Installation does not start processes. See
+[package installation](package-installation.md) for Core and application
+delivery, and [runtime modules and applications](../reference/runtime-composition.md)
+for declarations and resource lookup.
+
+Python examples share packaged launchers under `bin/`. With the runtime active,
+run `example listener` and `example talker` in separate terminals.
 
 See [common](../../examples/common_component_example/README.md) and
 [timer](../../examples/timer_component_example/README.md) for standalone runs.

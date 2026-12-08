@@ -20,10 +20,10 @@
 
 import unittest
 
-from cyber.python.cyber_py3 import cyber
+from pycyber import cyber
+
 
 class TestInit(unittest.TestCase):
-
     """
     Class for init unit test.
     """
@@ -38,5 +38,5 @@ class TestInit(unittest.TestCase):
         self.assertTrue(cyber.is_shutdown())
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

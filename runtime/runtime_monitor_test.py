@@ -4,17 +4,24 @@ import errno
 import os
 import pty
 import select
+import shutil
 import subprocess
 import time
 import unittest
+import uuid
 from pathlib import Path
 
 
 class RuntimeMonitorTest(unittest.TestCase):
     def test_monitor_with_unset_term_and_terminfo(self):
-        root = Path(__file__).parent.parent / "core"
+        temporary = Path(".runtime-monitor-" + uuid.uuid4().hex).resolve()
+        temporary.mkdir()
+        self.addCleanup(shutil.rmtree, temporary)
+        root = temporary / "core"
+        shutil.copytree(Path(__file__).parent.parent / "core", root)
+        for path, _, _ in os.walk(root):
+            Path(path).chmod(0o755)
         commands = (
-            [str(root / "bin/commands/cyber_monitor")],
             [
                 "bash",
                 "-c",

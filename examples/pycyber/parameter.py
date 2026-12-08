@@ -18,20 +18,22 @@
 # -*- coding: utf-8 -*-
 """Module for example of parameter."""
 
-from pycyber import cyber
-from pycyber import parameter
-
+from pycyber import cyber, parameter
 
 PARAM_SERVICE_NAME = "global_parameter_service"
 
 
 def print_param_srv():
-    with parameter.Parameter("author_name", "WanderingEarth") as param1, \
-        parameter.Parameter("author_age", 5000) as param2, \
-        parameter.Parameter("author_score", 888.88) as param3, \
-        cyber.Node(PARAM_SERVICE_NAME) as test_node:
-        with parameter.ParameterServer(test_node) as srv, \
-            parameter.ParameterClient(test_node, PARAM_SERVICE_NAME) as clt:
+    with parameter.Parameter(
+        "author_name", "WanderingEarth"
+    ) as param1, parameter.Parameter("author_age", 5000) as param2, parameter.Parameter(
+        "author_score", 888.88
+    ) as param3, cyber.Node(
+        PARAM_SERVICE_NAME
+    ) as test_node:
+        with parameter.ParameterServer(test_node) as srv, parameter.ParameterClient(
+            test_node, PARAM_SERVICE_NAME
+        ) as clt:
             clt.set_parameter(param1)
             clt.set_parameter(param2)
             clt.set_parameter(param3)
@@ -48,7 +50,7 @@ def print_param_srv():
                 print(param.debug_string())
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     cyber.init()
     print_param_srv()
     cyber.shutdown()

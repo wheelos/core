@@ -15,8 +15,7 @@ python3 -m pip install artifacts/release/pycyber/pycyber-*.whl
 
 For a Bazel Python target, depend on
 `@wheelos_core//cyber/python/pycyber:cyber` instead of modifying
-`PYTHONPATH`. (`@wheelos_core//cyber/python/cyber_py3:cyber` remains as a
-compatibility shim.)
+`PYTHONPATH`.
 
 ## Lifecycle and pub/sub
 

@@ -1,20 +1,19 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//runtime:product.bzl", "runtime_product")
-load("//runtime:runtime.bzl", "runtime_module")
+load("//cyber:runtime.bzl", "cyber_module", "cyber_runtime")
 
 package(default_visibility = ["//visibility:public"])
 
-runtime_module(
-    name = "timer_component_example",
+cyber_module(
+    name = "native_module",
     components = [":libtimer_component_example.so"],
     dags = [":timer.dag"],
     launches = [":timer.launch"],
+    module_name = "timer_component_example",
 )
 
-runtime_product(
-    name = "runtime",
-    default_dag = "dag/timer_component_example/timer.dag",
-    modules = [":timer_component_example"],
+cyber_runtime(
+    name = "robot",
+    modules = [":native_module"],
 )
 
 cc_binary(

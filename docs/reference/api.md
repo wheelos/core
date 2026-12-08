@@ -40,7 +40,7 @@ The following extensions are deliberately public for existing integrations:
   `//cyber/proto` expose their `_proto`, `_cc_proto`, and `_py_pb2` targets.
   Other runtime schemas are implementation support, not independent APIs.
 
-Python consumers use `//cyber/python/cyber_py3:cyber`, `:cyber_time`,
+Python consumers use `//cyber/python/pycyber:cyber`, `:cyber_time`,
 `:cyber_timer`, `:parameter`, and `:record`. The native binding module and
 Python-specific shutdown hooks are internal. Runtime command targets under
 `//cyber/mainboard` and `//cyber/tools/<command>` remain public executables.

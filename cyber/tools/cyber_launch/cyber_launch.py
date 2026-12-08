@@ -18,7 +18,6 @@
 import argparse
 import atexit
 import hashlib
-import json
 import logging
 import os
 import os.path
@@ -37,26 +36,9 @@ g_script_name = os.path.basename(sys.argv[0]).split(".")[0]
 g_process_pid = os.getpid()
 g_process_name = g_script_name + "_" + str(g_process_pid)
 
-runtime_root_env = os.getenv("WHEELOS_RUNTIME_ROOT") or os.getenv("CYBER_PATH")
-_config_roots = None
+runtime_root_env = os.getenv("WHEELOS_RUNTIME_ROOT")
 GRACEFUL_SHUTDOWN_TIMEOUT = 5.0
 TERMINATE_SHUTDOWN_TIMEOUT = 2.0
-
-
-def _apply_explicit_environment(environment, overrides):
-    """Keep launch-specified values explicit when switching runtime wrappers."""
-    state_key = "WHEELOS_RUNTIME_ENV_DEFAULTS"
-    try:
-        state = json.loads(environment.get(state_key, "{}"))
-        values = state.get("values", {})
-        if isinstance(values, dict):
-            for key in overrides:
-                values.pop(key, None)
-            if state_key in environment:
-                environment[state_key] = json.dumps(state, separators=(",", ":"))
-    except (ValueError, TypeError, AttributeError):
-        pass
-    environment.update(overrides)
 
 
 def launch_pid_file(launch_file):
@@ -108,19 +90,15 @@ def _remove_launch_pid_file(pid_file, pid, start_time):
 def resolve_mainboard_binary():
     """Resolve mainboard from the runtime, PATH, or this target's runfiles."""
     if runtime_root_env:
-        deployed_mainboard = os.path.join(
-            runtime_root_env, "bin", "commands", "mainboard"
-        )
-        runtime_config = os.path.join(runtime_root_env, "conf", "runtime.json")
-        if os.path.isfile(runtime_config) or os.path.lexists(deployed_mainboard):
-            if not os.path.isfile(deployed_mainboard) or not os.access(
-                deployed_mainboard, os.X_OK
-            ):
-                raise RuntimeError(
-                    "WHEELOS_RUNTIME_ROOT mainboard is not an executable file: "
-                    + deployed_mainboard
-                )
-            return os.path.abspath(deployed_mainboard)
+        deployed_mainboard = os.path.join(runtime_root_env, "bin", "mainboard")
+        if not os.path.isfile(deployed_mainboard) or not os.access(
+            deployed_mainboard, os.X_OK
+        ):
+            raise RuntimeError(
+                "WHEELOS_RUNTIME_ROOT mainboard is not an executable file: "
+                + deployed_mainboard
+            )
+        return os.path.abspath(deployed_mainboard)
 
     installed_mainboard = shutil.which("mainboard")
     if installed_mainboard:
@@ -156,25 +134,9 @@ def _is_readable_file(path):
         return False
 
 
-def _get_config_roots():
-    global _config_roots
-    if _config_roots is None:
-        _config_roots = (
-            os.getenv("WHEELOS_RUNTIME_ROOT")
-            or os.getenv("APOLLO_ROOT_DIR")
-            or "/apollo",
-            os.getenv("WHEELOS_CONFIG_ROOT"),
-        )
-    return _config_roots
-
-
 def resolve_config_path(default_path):
-    """Resolve a config key through whole-file override then software default."""
-    if (
-        os.path.isabs(default_path)
-        or default_path.startswith("./")
-        or default_path.startswith("../")
-    ):
+    """Resolve a config key inside the selected runtime, or an explicit path."""
+    if os.path.isabs(default_path):
         resolved = os.path.realpath(default_path)
         if not _is_readable_file(resolved):
             raise ValueError("Explicit config is not a readable file: " + default_path)
@@ -183,14 +145,17 @@ def resolve_config_path(default_path):
         raise ValueError(
             "Config path must not contain parent traversal: " + default_path
         )
-    configured_software_root, config_root_value = _get_config_roots()
-    if not os.path.isabs(configured_software_root):
+    configured_software_root = os.getenv("WHEELOS_RUNTIME_ROOT")
+    if not configured_software_root or not os.path.isabs(configured_software_root):
         raise ValueError(
-            "Software root must be an absolute path: " + configured_software_root
+            "WHEELOS_RUNTIME_ROOT must be an absolute path: "
+            + str(configured_software_root)
         )
 
     software_root = os.path.realpath(configured_software_root)
     key = default_path
+    while key.startswith("./"):
+        key = key[2:]
     key_parts = key.split(os.sep)
     if (
         not key
@@ -203,43 +168,24 @@ def resolve_config_path(default_path):
             "Software root is not an accessible directory: " + configured_software_root
         )
 
-    roots = [] if config_root_value is None else config_root_value.split(os.pathsep)
-    if any(
-        not root
-        or not os.path.isabs(root)
-        or not os.path.isdir(root)
-        or not os.access(root, os.R_OK | os.X_OK)
-        for root in roots
-    ):
-        raise ValueError(
-            "WHEELOS_CONFIG_ROOT must contain accessible absolute " "directories."
-        )
-    roots = [os.path.realpath(root) for root in roots]
-    roots.append(software_root)
-    for root in roots:
-        current_path = root
-        missing = False
-        for index, part in enumerate(key_parts):
-            current_path = os.path.join(current_path, part)
-            if not os.path.lexists(current_path):
-                missing = True
-                break
-            resolved_prefix = os.path.realpath(current_path)
-            if not os.path.exists(current_path) or not _path_is_within(
-                root, resolved_prefix
-            ):
-                raise ValueError(
-                    "Config contains a broken or escaping " "symlink: " + current_path
-                )
-            if index < len(key_parts) - 1 and not os.path.isdir(resolved_prefix):
-                raise ValueError("Config parent is not a directory: " + current_path)
-        if missing:
-            continue
-        resolved = os.path.realpath(current_path)
-        if not _is_readable_file(resolved):
-            raise ValueError("Config is not a readable regular file: " + current_path)
-        return resolved, "default" if root == software_root else "override"
-    raise ValueError("No readable config exists for " + key)
+    current_path = software_root
+    for index, part in enumerate(key_parts):
+        current_path = os.path.join(current_path, part)
+        if not os.path.lexists(current_path):
+            raise ValueError("No readable config exists for " + key)
+        resolved_prefix = os.path.realpath(current_path)
+        if not os.path.exists(current_path) or not _path_is_within(
+            software_root, resolved_prefix
+        ):
+            raise ValueError(
+                "Config contains a broken or escaping symlink: " + current_path
+            )
+        if index < len(key_parts) - 1 and not os.path.isdir(resolved_prefix):
+            raise ValueError("Config parent is not a directory: " + current_path)
+    resolved = os.path.realpath(current_path)
+    if not _is_readable_file(resolved):
+        raise ValueError("Config is not a readable regular file: " + current_path)
+    return resolved, "runtime"
 
 
 g_binary_name = resolve_mainboard_binary()
@@ -397,24 +343,7 @@ class ProcessWrapper(object):
 
         try:
             child_env = os.environ.copy()
-            wrapper_root = _mainboard_wrapper_root(
-                self.binary_path, self.working_directory
-            )
-            parent_root = (
-                child_env.get("WHEELOS_RUNTIME_ROOT")
-                or child_env.get("CYBER_PATH")
-                or child_env.get("APOLLO_ROOT_DIR")
-            )
-            if wrapper_root and (
-                not parent_root or os.path.realpath(parent_root) != wrapper_root
-            ):
-                for key in (
-                    "WHEELOS_CONFIG_ROOT",
-                    "WHEELOS_ASSET_ROOT",
-                    "WHEELOS_RUNTIME_LIBRARY_PATH",
-                ):
-                    child_env.pop(key, None)
-            _apply_explicit_environment(child_env, self.environment or {})
+            child_env.update(self.environment or {})
             self.popen = subprocess.Popen(
                 args_list,
                 stdout=subprocess.PIPE,
@@ -641,15 +570,15 @@ class ProcessMonitor(object):
         self.dead_cnt = 0
 
 
-def _mainboard_wrapper_root(executable, working_directory):
+def _mainboard_root(executable, working_directory):
     if not executable:
         return None
     executable = os.path.realpath(
         os.path.join(working_directory or os.getcwd(), executable)
     )
-    if not executable.endswith("/bin/commands/mainboard"):
-        return None
-    return os.path.dirname(os.path.dirname(os.path.dirname(executable)))
+    if executable.endswith("/bin/mainboard"):
+        return os.path.dirname(os.path.dirname(executable))
+    return None
 
 
 def _process_options(module):
@@ -661,11 +590,6 @@ def _process_options(module):
     if executable and process_type == "library":
         if not os.path.isabs(executable):
             raise ValueError("Library executable must be an absolute path")
-        if executable.endswith("/bin/mainboard"):
-            wrapper = os.path.join(os.path.dirname(executable), "commands", "mainboard")
-            if not os.path.isfile(wrapper):
-                raise ValueError("Runtime mainboard wrapper is missing: " + wrapper)
-            executable = wrapper
     environment = {}
     for env in module.findall("environment"):
         for var in env:
@@ -673,16 +597,28 @@ def _process_options(module):
                 raise ValueError("Duplicate environment variable: " + var.tag)
             environment[var.tag] = var.text or ""
     runtime_root = environment.get("WHEELOS_RUNTIME_ROOT")
-    wrapper_root = _mainboard_wrapper_root(
+    selected_root = os.getenv("WHEELOS_RUNTIME_ROOT")
+    if runtime_root is not None and selected_root:
+        if not os.path.isabs(runtime_root) or os.path.realpath(
+            runtime_root
+        ) != os.path.realpath(selected_root):
+            raise ValueError("Module environment cannot change the runtime root")
+    runtime_executable_root = _mainboard_root(
         executable or (g_binary_name if process_type == "library" else None),
         working_directory,
     )
-    if runtime_root is not None and wrapper_root:
+    if runtime_root is not None and runtime_executable_root:
         if (
             not os.path.isabs(runtime_root)
-            or os.path.realpath(runtime_root) != wrapper_root
+            or os.path.realpath(runtime_root) != runtime_executable_root
         ):
-            raise ValueError("WHEELOS_RUNTIME_ROOT does not match mainboard wrapper")
+            raise ValueError("WHEELOS_RUNTIME_ROOT does not match mainboard")
+    if (
+        selected_root
+        and runtime_executable_root
+        and os.path.realpath(selected_root) != runtime_executable_root
+    ):
+        raise ValueError("Mainboard does not belong to the selected runtime root")
     return {
         "executable": executable,
         "working_directory": working_directory,
@@ -712,10 +648,7 @@ def start(launch_file=""):
     Start all modules in xml config
     """
     if not os.getenv("WHEELOS_RUNTIME_ROOT"):
-        logger.error(
-            "WHEELOS_RUNTIME_ROOT is required; source bin/setup.bash "
-            "or use the runtime command wrapper."
-        )
+        logger.error("WHEELOS_RUNTIME_ROOT is required; source bin/setup.bash.")
         sys.exit(1)
     launch_file = launch_file or "cyber.launch"
     pmon = ProcessMonitor()
@@ -759,7 +692,7 @@ def start(launch_file=""):
         logger.error("Invalid launch process settings: %s", error)
         sys.exit(1)
     for env in root.findall("environment"):
-        _apply_explicit_environment(os.environ, {var.tag: str(var.text) for var in env})
+        os.environ.update({var.tag: str(var.text) for var in env})
 
     pid_file = launch_pid_file(launch_file)
     try:

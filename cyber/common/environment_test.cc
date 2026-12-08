@@ -41,13 +41,18 @@ TEST(EnvironmentTest, get_env) {
 }
 
 TEST(EnvironmentTest, work_root) {
-  std::string before = WorkRoot();
+  const char* original = std::getenv("WHEELOS_RUNTIME_ROOT");
+  const bool was_set = original != nullptr;
+  const std::string value = was_set ? original : "";
+  setenv("WHEELOS_RUNTIME_ROOT", "/tmp/runtime-root", 1);
+  setenv("CYBER_PATH", "/tmp/legacy-root", 1);
+  EXPECT_EQ(WorkRoot(), "/tmp/runtime-root");
+  if (was_set) {
+    setenv("WHEELOS_RUNTIME_ROOT", value.c_str(), 1);
+  } else {
+    unsetenv("WHEELOS_RUNTIME_ROOT");
+  }
   unsetenv("CYBER_PATH");
-  std::string after = GetEnv("CYBER_PATH");
-  EXPECT_EQ(after, "");
-  setenv("CYBER_PATH", before.c_str(), 1);
-  after = WorkRoot();
-  EXPECT_EQ(after, before);
 }
 
 TEST(EnvironmentTest, resolve_runfiles_skips_missing_workspaces) {

@@ -15,43 +15,34 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ****************************************************************************
+# -*- coding: utf-8 -*-
+"""Module for example of listener."""
 
-"""Module for example of timer."""
-
-import sys
-import time
-
+from cyber.proto.unit_test_pb2 import ChatterBenchmark
 from pycyber import cyber
-from pycyber import cyber_timer
 
 
-count = 0
+def callback(data):
+    """
+    Reader message callback.
+    """
+    print("=" * 80)
+    print("py:reader callback msg->:")
+    print(data)
+    print("=" * 80)
 
 
-def fun():
-    global count
-    print("cb fun is called:", count)
-    count += 1
+def test_listener_class():
+    """
+    Reader message.
+    """
+    print("=" * 120)
+    test_node = cyber.Node("listener")
+    test_node.create_reader("channel/chatter", ChatterBenchmark, callback)
+    test_node.spin()
 
 
-def test_timer():
+if __name__ == "__main__":
     cyber.init()
-    with cyber_timer.Timer(10, fun, 0) as ct:  # 10ms
-        ct.start()
-        time.sleep(1)  # 1s
-        ct.stop()
-        time.sleep(0.5)
-
-    print("+" * 80, "test set_option")
-    with cyber_timer.Timer() as ct2:  # 10ms
-        ct2.set_option(10, fun, 0)
-        ct2.start()
-        time.sleep(1)  # 1s
-        ct2.stop()
-        time.sleep(0.5)
-
+    test_listener_class()
     cyber.shutdown()
-
-
-if __name__ == '__main__':
-    test_timer()

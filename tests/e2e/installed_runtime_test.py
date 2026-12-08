@@ -159,8 +159,7 @@ class Harness:
                 "LD_LIBRARY_PATH",
                 "CYBER_PATH",
                 "APOLLO_ROOT_DIR",
-                "WHEELOS_CONFIG_ROOT",
-                "WHEELOS_ASSET_ROOT",
+                "WHEELOS_RUNTIME_ROOT",
                 "RUNFILES_DIR",
                 "RUNFILES_MANIFEST_FILE",
             }
@@ -195,8 +194,8 @@ class Harness:
             self.command("extract", ["dpkg-deb", "-x", deb, prefix])
             self.native = prefix / "opt/wheelos/core"
             require(
-                (prefix / "etc/profile.d/wheelos-core.sh").is_file(),
-                "native artifact does not install /etc/profile.d/wheelos-core.sh",
+                not (prefix / "etc/profile.d/wheelos-core.sh").exists(),
+                "native artifact must not inject a login-shell profile",
             )
             setup = self.native / "bin/setup.bash"
             require(setup.is_file(), "native artifact does not contain setup.bash")
@@ -214,15 +213,14 @@ class Harness:
                 for entry in sourced.stdout.split(b"\0")
                 if entry and b"=" in entry
             )
-            software_root = self.env.get("APOLLO_ROOT_DIR", "")
+            software_root = self.env.get("WHEELOS_RUNTIME_ROOT", "")
             require(
                 software_root and Path(software_root).is_absolute(),
-                "installed setup.bash must export an absolute APOLLO_ROOT_DIR; "
-                "ResourceManager otherwise defaults to /apollo",
+                "installed setup.bash must export an absolute WHEELOS_RUNTIME_ROOT",
             )
             require(
                 Path(software_root).resolve() == self.native.resolve(),
-                "installed setup.bash APOLLO_ROOT_DIR must select the extracted "
+                "installed setup.bash WHEELOS_RUNTIME_ROOT must select the extracted "
                 f"installation prefix: {self.native}, got {software_root}",
             )
             self.processes.env = self.env
@@ -324,19 +322,40 @@ class Harness:
 
     def mode_environment(self, mode):
         target = self.work / mode / "cyber"
-        shutil.copytree(self.resources / "conf", target / "conf", dirs_exist_ok=True)
-        config = target / "conf/cyber.pb.conf"
-        text, changes = re.subn(
-            r"\bdiff_proc\s*:\s*[A-Z_]+", "diff_proc: " + mode, config.read_text()
-        )
-        require(changes == 1, "cannot select explicit diff_proc transport")
-        config.write_text(text)
-        if self.wheel_only:
-            return {
-                **self.env,
-                "WHEELOS_RUNTIME_ROOT": str(target),
-            }
-        return {**self.env, "WHEELOS_CONFIG_ROOT": str(target)}
+        if not target.exists():
+            try:
+                shutil.copytree(self.resources, target, symlinks=True)
+                copied_conf = target / "conf"
+                if copied_conf.is_symlink():
+                    copied_conf.unlink()
+                else:
+                    shutil.rmtree(copied_conf)
+                shutil.copytree(self.resources / "conf", copied_conf)
+                config = copied_conf / "cyber.pb.conf"
+                text, changes = re.subn(
+                    r"\bdiff_proc\s*:\s*[A-Z_]+",
+                    "diff_proc: " + mode,
+                    config.read_text(),
+                )
+                require(changes == 1, "cannot select explicit diff_proc transport")
+                config.write_text(text)
+            except Exception:
+                shutil.rmtree(target, ignore_errors=True)
+                raise
+        env = {**self.env, "WHEELOS_RUNTIME_ROOT": str(target)}
+        if not self.wheel_only:
+            original = str(self.resources)
+            for name in ("PATH", "LD_LIBRARY_PATH", "PYTHONPATH"):
+                if name in env:
+                    env[name] = os.pathsep.join(
+                        (
+                            str(target) + path[len(original) :]
+                            if path == original or path.startswith(original + os.sep)
+                            else path
+                        )
+                        for path in env[name].split(os.pathsep)
+                    )
+        return env
 
     def worker(self, role, name, env, channel, token, **extra):
         base = self.work / name
@@ -371,7 +390,7 @@ class Harness:
             recorder = self.processes.start(
                 "recorder",
                 [
-                    self.native / "bin/cyber_recorder",
+                    Path(env["WHEELOS_RUNTIME_ROOT"]) / "bin/cyber_recorder",
                     "record",
                     "-o",
                     recording,
@@ -410,7 +429,11 @@ class Harness:
             require(recording.is_file(), "native recorder produced no file")
             info = self.command(
                 "record-info",
-                [self.native / "bin/cyber_recorder", "info", recording],
+                [
+                    Path(env["WHEELOS_RUNTIME_ROOT"]) / "bin/cyber_recorder",
+                    "info",
+                    recording,
+                ],
                 env=env,
             )
             require(
@@ -432,7 +455,7 @@ class Harness:
             player = self.processes.start(
                 "record-play",
                 [
-                    self.native / "bin/cyber_recorder",
+                    Path(env["WHEELOS_RUNTIME_ROOT"]) / "bin/cyber_recorder",
                     "play",
                     "-f",
                     recording,
@@ -492,7 +515,9 @@ class Harness:
         library = self.fixtures / "libinstalled_e2e_component.so"
         require(library.is_file(), f"missing separately staged fixture: {library}")
         marker = self.work / "component-ticks.txt"
-        dag = self.native / "dag/installed.dag"
+        env = self.mode_environment("RTPS")
+        runtime = Path(env["WHEELOS_RUNTIME_ROOT"])
+        dag = runtime / "dag/installed.dag"
         dag.parent.mkdir(parents=True, exist_ok=True)
         dag.write_text(
             "module_config {\n"
@@ -502,11 +527,11 @@ class Harness:
             f'    config {{ name: "installed_{self.token}" interval: 20 }}\n'
             "  }\n}\n"
         )
-        env = {**self.env, "WHEELOS_E2E_COMPONENT_MARKER": str(marker)}
+        env["WHEELOS_E2E_COMPONENT_MARKER"] = str(marker)
         mainboard = self.processes.start(
             "mainboard",
             [
-                self.native / "bin/mainboard",
+                runtime / "bin/mainboard",
                 "--process_name",
                 "installed_" + self.token,
                 "-d",

@@ -21,14 +21,15 @@
 import time
 import unittest
 
-from cyber.python.cyber_py3 import cyber
 from cyber.proto.unit_test_pb2 import ChatterBenchmark
+from pycyber import cyber
 
 
 class TestCyber(unittest.TestCase):
     """
     Class for node unit test.
     """
+
     @staticmethod
     def callback(data):
         """
@@ -46,8 +47,9 @@ class TestCyber(unittest.TestCase):
         self.assertTrue(cyber.ok())
         # Read.
         reader_node = cyber.Node("listener")
-        reader = reader_node.create_reader("channel/chatter",
-                                           ChatterBenchmark, self.callback)
+        reader = reader_node.create_reader(
+            "channel/chatter", ChatterBenchmark, self.callback
+        )
         self.assertEqual(reader.name, "channel/chatter")
         self.assertEqual(reader.data_type, ChatterBenchmark)
         self.assertEqual(
@@ -62,20 +64,16 @@ class TestCyber(unittest.TestCase):
 
         self.assertTrue(cyber.ok())
         writer_node = cyber.Node("writer")
-        writer = writer_node.create_writer(
-            "channel/chatter", ChatterBenchmark, 7
-        )
+        writer = writer_node.create_writer("channel/chatter", ChatterBenchmark, 7)
         self.assertEqual(writer.name, "channel/chatter")
-        self.assertEqual(
-            writer.data_type, "apollo.cyber.proto.ChatterBenchmark"
-        )
+        self.assertEqual(writer.data_type, "apollo.cyber.proto.ChatterBenchmark")
         self.assertTrue(writer.write(msg))
 
         # Wait for data to be processed by callback function.
         time.sleep(0.1)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     cyber.init()
     unittest.main()
     cyber.shutdown()

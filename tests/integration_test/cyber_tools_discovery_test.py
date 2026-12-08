@@ -28,7 +28,6 @@ import time
 import unittest
 
 from cyber.proto.unit_test_pb2 import ChatterBenchmark
-
 from pycyber import cyber
 
 
@@ -50,9 +49,9 @@ def _write_rtps_config():
     )
     config_dir = os.path.join(root, "cyber", "conf")
     os.makedirs(config_dir)
+    _write_fake_mainboard(os.path.join(root, "cyber", "bin", "mainboard"), "fixture")
     with open(os.path.join(config_dir, "cyber.pb.conf"), "w") as config:
-        config.write(
-            """transport_conf {
+        config.write("""transport_conf {
   shm_conf { notifier_type: "multicast" }
   communication_mode {
     same_proc: INTRA
@@ -69,8 +68,7 @@ scheduler_conf {
   routine_num: 100
   default_proc_num: 16
 }
-"""
-        )
+""")
     return os.path.join(root, "cyber"), root
 
 
@@ -282,9 +280,7 @@ signal.signal(signal.SIGINT, handle_signal)
 signal.signal(signal.SIGTERM, handle_signal)
 while True:
     time.sleep(0.05)
-""".replace(
-        "__LABEL__", label
-    )
+""".replace("__LABEL__", label)
     with open(path, "w") as output:
         output.write(script)
     os.chmod(path, 0o755)
@@ -774,8 +770,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         launch_file = os.path.join(launch_dir, "tools.launch")
         with open(launch_file, "w") as launch:
-            launch.write(
-                """<launch>
+            launch.write("""<launch>
   <environment><TOOLS_LAUNCH_TEST>enabled</TOOLS_LAUNCH_TEST></environment>
   <module>
     <name>tools-launch-sleeper</name>
@@ -784,8 +779,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
     <type>binary</type>
   </module>
 </launch>
-"""
-            )
+""")
         launcher = subprocess.Popen(
             [_tool_path("cyber_launch", "cyber_launch"), "start", launch_file],
             stdout=subprocess.PIPE,
@@ -823,7 +817,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        runtime_mainboard = os.path.join(runtime_root, "bin", "commands", "mainboard")
+        runtime_mainboard = os.path.join(runtime_root, "bin", "mainboard")
         decoy_mainboard = os.path.join(test_dir, "path", "mainboard")
         _write_fake_mainboard(runtime_mainboard, "runtime")
         _write_fake_mainboard(decoy_mainboard, "path")
@@ -871,7 +865,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        mainboard = os.path.join(runtime_root, "bin", "commands", "mainboard")
+        mainboard = os.path.join(runtime_root, "bin", "mainboard")
         os.makedirs(os.path.dirname(mainboard))
         with open(mainboard, "w") as output:
             output.write("#!/bin/sh\n")
@@ -901,9 +895,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             dir=os.environ.get("TEST_TMPDIR"),
         ) as directory:
             runtime = os.path.join(directory, "runtime")
-            os.makedirs(os.path.join(runtime, "conf"))
-            with open(os.path.join(runtime, "conf", "runtime.json"), "w") as config:
-                config.write("{}")
+            os.makedirs(runtime)
             _write_fake_mainboard(os.path.join(directory, "mainboard"), "ambient")
             result = subprocess.run(
                 [_tool_path("cyber_launch", "cyber_launch"), "--help"],
@@ -929,16 +921,12 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        _write_fake_mainboard(
-            os.path.join(runtime_root, "bin", "commands", "mainboard"), "runtime"
-        )
+        _write_fake_mainboard(os.path.join(runtime_root, "bin", "mainboard"), "runtime")
         log_path = os.path.join(test_dir, "mainboard.log")
         launch_file = os.path.join(test_dir, "fixture.launch")
         _write_mainboard_launch(
             launch_file,
-            binary=os.path.join(runtime_root, "bin", "commands", "mainboard")
-            if binary
-            else None,
+            binary=(os.path.join(runtime_root, "bin", "mainboard") if binary else None),
         )
         result = subprocess.run(
             [
@@ -968,9 +956,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        _write_fake_mainboard(
-            os.path.join(runtime_root, "bin", "commands", "mainboard"), "runtime"
-        )
+        _write_fake_mainboard(os.path.join(runtime_root, "bin", "mainboard"), "runtime")
         log_path = os.path.join(test_dir, "mainboard.log")
         launch_file = os.path.join(test_dir, "fixture.launch")
         _write_mainboard_launch(launch_file)
@@ -1007,18 +993,14 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        _write_fake_mainboard(
-            os.path.join(runtime_root, "bin", "commands", "mainboard"), "runtime"
-        )
+        _write_fake_mainboard(os.path.join(runtime_root, "bin", "mainboard"), "runtime")
         log_path = os.path.join(test_dir, "mainboard.log")
         counter_path = os.path.join(test_dir, "starts")
         launch_file = os.path.join(test_dir, "fixture.launch")
         _write_mainboard_launch(
             launch_file,
             exception_handler="respawn",
-            binary=os.path.join(runtime_root, "bin", "commands", "mainboard")
-            if binary
-            else None,
+            binary=(os.path.join(runtime_root, "bin", "mainboard") if binary else None),
         )
         launcher = subprocess.Popen(
             [
@@ -1070,9 +1052,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         self.addCleanup(shutil.rmtree, test_dir)
         runtime_root = os.path.join(test_dir, "runtime")
-        _write_fake_mainboard(
-            os.path.join(runtime_root, "bin", "commands", "mainboard"), "runtime"
-        )
+        _write_fake_mainboard(os.path.join(runtime_root, "bin", "mainboard"), "runtime")
         log_path = os.path.join(test_dir, "mainboard.log")
         launch_file = os.path.join(test_dir, "fixture.launch")
         _write_mainboard_launch(launch_file)

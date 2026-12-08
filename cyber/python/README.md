@@ -5,7 +5,7 @@
 The release flow stages Bazel-built native extensions and Python modules,
 builds wheel and source distributions, repairs Linux wheels with `auditwheel`,
 validates installation and imports in an isolated virtual environment, and
-runs `cyber/python/cyber_py3/examples` smoke tests.
+runs `examples/pycyber` smoke tests.
 
 For packaging-side example verification, run:
 

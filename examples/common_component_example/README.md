@@ -1,17 +1,13 @@
 # Common component example
 
-This package defines its own `runtime_module` (`:common_component_example`)
-for the component library, writers, DAG, and launch file, plus a standalone
-`runtime_product` (`:runtime`) so it can run without building the rest of
-`//examples`. Business modules normally export `runtime_module` only and let a
-product package assemble `runtime_product`; `//examples:runtime` demonstrates
-composing this module alongside the other example modules.
+This package exports a `cyber_module` contribution containing the component
+library, writers, DAG, and launch file.
 
-Inside the Core container, activate `//examples/common_component_example:runtime`
-once (persisted across container terminals):
+Inside the Core container, build and source the standalone runtime:
 
 ```bash
-use-runtime //examples/common_component_example:runtime
+bazel build //examples/common_component_example:robot
+source bazel-bin/examples/common_component_example/robot/bin/setup.bash
 ```
 
 In Terminal 1, start the component with Launch or `mainboard`:
@@ -22,6 +18,6 @@ cyber_launch start launch/common_component_example/common.launch
 ```
 
 In two additional terminals entering the container (`bash docker/enter_container.sh`),
-the active runtime is already loaded—run `channel_test_writer` and
+source the same runtime setup, then run `channel_test_writer` and
 `channel_prediction_writer` directly. The component logs
 `Start common component Proc` after receiving both streams. Stop with Ctrl+C.

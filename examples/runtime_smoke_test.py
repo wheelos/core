@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the actual examples in a built, installed, or extracted runtime."""
 
+import atexit
 import os
 import signal
 import subprocess
@@ -18,6 +19,11 @@ if not runtime_argument.is_absolute() and "TEST_SRCDIR" in os.environ:
         / runtime_argument
     )
 RUNTIME = runtime_argument.resolve()
+if RUNTIME.is_file():
+    unpacked = tempfile.TemporaryDirectory()
+    atexit.register(unpacked.cleanup)
+    subprocess.run(["tar", "-xzf", str(RUNTIME), "-C", unpacked.name], check=True)
+    RUNTIME = Path(unpacked.name)
 
 
 class RuntimeSmokeTest(unittest.TestCase):
@@ -32,12 +38,32 @@ class RuntimeSmokeTest(unittest.TestCase):
         self.addCleanup(self.stop)
         self.env = os.environ.copy()
         for key in (
-            "WHEELOS_CONFIG_ROOT",
-            "WHEELOS_ASSET_ROOT",
-            "WHEELOS_RUNTIME_LIBRARY_PATH",
+            "WHEELOS_RUNTIME_ROOT",
             "GLOG_log_dir",
+            "RUNFILES_DIR",
+            "RUNFILES_MANIFEST_FILE",
+            "PYTHONPATH",
+            "LD_LIBRARY_PATH",
         ):
             self.env.pop(key, None)
+        sourced = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1/bin/setup.bash" && env -0',
+                "test",
+                str(RUNTIME),
+            ],
+            cwd=self.directory,
+            env=self.env,
+            capture_output=True,
+            check=True,
+        )
+        self.env = dict(
+            item.decode().split("=", 1)
+            for item in sourced.stdout.split(b"\0")
+            if item and b"=" in item
+        )
         self.env["GLOG_logtostderr"] = "1"
         self.env["CYBER_IP"] = "127.0.0.1"
         type(self)._domain_counter += 1
@@ -73,7 +99,9 @@ class RuntimeSmokeTest(unittest.TestCase):
         all_logs = []
         for idx, (proc, proc_log) in enumerate(self.processes):
             proc_log.seek(0)
-            all_logs.append(f"--- process[{idx}] exit={proc.poll()} ---\n{proc_log.read()}")
+            all_logs.append(
+                f"--- process[{idx}] exit={proc.poll()} ---\n{proc_log.read()}"
+            )
         self.fail(
             f"Missing {text!r}; exit={process.poll()}:\n{output}\n"
             + "\n".join(all_logs)
@@ -100,27 +128,26 @@ class RuntimeSmokeTest(unittest.TestCase):
             self.fail("\n".join(failures))
 
     def test_pubsub(self):
-        listener, listener_log = self.start("bin/modules/examples/listener")
-        self.start("bin/modules/examples/talker")
+        listener, listener_log = self.start("bin/listener")
+        self.start("bin/talker")
         self.wait_for(listener, listener_log, "msgcontent->Hello, apollo!")
 
     def test_python_pubsub(self):
-        listener, log = self.start("bin/modules/python_examples/example", "listener")
-        self.start("bin/modules/python_examples/example", "talker")
+        listener, log = self.start("bin/example", "listener")
+        self.start("bin/example", "talker")
         self.wait_for(listener, log, "I am python talker.")
 
     def test_python_service(self):
-        self.start("bin/modules/python_examples/example", "service")
-        client, log = self.start("bin/modules/python_examples/example", "client")
+        self.start("bin/example", "service")
+        client, log = self.start("bin/example", "client")
         self.wait_for(client, log, "svr: Hello client!")
 
-    def test_setup_supports_both_python_import_paths(self):
-        extensions = list((RUNTIME / "python").rglob("_cyber_wrapper*.so"))
+    def test_setup_supports_canonical_python_imports(self):
+        extensions = list((RUNTIME / "lib/python").rglob("_cyber_wrapper*.so"))
         self.assertEqual(len(extensions), 1, extensions)
         self.assertFalse((RUNTIME / "lib/_cyber_wrapper.so").exists())
         for statement in (
-            "from cyber.python.cyber_py3 import cyber",
-            "from pycyber import cyber",
+            "from pycyber import cyber, cyber_time, cyber_timer, parameter, record",
             "from pycyber.proto import record_pb2",
         ):
             result = subprocess.run(
@@ -140,23 +167,55 @@ class RuntimeSmokeTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_setup_does_not_install_legacy_python_modules(self):
+        statement = """
+import importlib
+for module in ("cyber", "cyber_time", "cyber_timer", "parameter", "record"):
+    name = "cyber.python.cyber_py3." + module
+    try:
+        importlib.import_module(name)
+    except ModuleNotFoundError as error:
+        if not (error.name == name or name.startswith(error.name + ".")):
+            raise
+    else:
+        raise AssertionError(f"legacy module is importable: {name}")
+"""
+        result = subprocess.run(
+            [
+                "bash",
+                "-c",
+                'source "$1/bin/setup.bash"; python3 -c "$2"',
+                "test",
+                str(RUNTIME),
+                statement,
+            ],
+            cwd=self.directory,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_common_launch(self):
-        launch, log = self.start("bin/run")
-        self.start("bin/modules/common_component_example/channel_prediction_writer")
-        self.start("bin/modules/common_component_example/channel_test_writer")
+        launch, log = self.start(
+            "bin/cyber_launch", "start", "launch/common_component_example/common.launch"
+        )
+        self.start("bin/channel_prediction_writer")
+        self.start("bin/channel_test_writer")
         self.wait_for(launch, log, "Start common component Proc")
 
     def test_timer_launch(self):
         launch, log = self.start(
-            "bin/run", "--launch", "launch/timer_component_example/timer.launch"
+            "bin/cyber_launch", "start", "launch/timer_component_example/timer.launch"
         )
         self.wait_for(launch, log, "timer_component_example: Write drivermsg")
 
     def test_record_paths_are_explicit(self):
         for executable, option in (
-            ("bin/modules/examples/record", "<output.record>"),
-            ("bin/modules/record_play/record_play_example", "--record=<record>"),
-            ("bin/modules/record_play/record_play_tool_example", "--source=<record>"),
+            ("bin/record", "<output.record>"),
+            ("bin/record_play_example", "--record=<record>"),
+            ("bin/record_play_tool_example", "--source=<record>"),
         ):
             result = subprocess.run(
                 [str(RUNTIME / executable)],
@@ -171,7 +230,7 @@ class RuntimeSmokeTest(unittest.TestCase):
         self.assertEqual(list(self.directory.iterdir()), [])
         output = self.directory / "example.record"
         result = subprocess.run(
-            [str(RUNTIME / "bin/modules/examples/record"), str(output)],
+            [str(RUNTIME / "bin/record"), str(output)],
             cwd=self.directory,
             env=self.env,
             capture_output=True,

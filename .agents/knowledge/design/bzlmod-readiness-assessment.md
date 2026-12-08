@@ -16,10 +16,8 @@ The following cleanup has been applied in this repository:
   - `bazel/cpplint.bzl`
   - `bazel/install/install.bzl`
 - Updated scripts to stop relying on removed paths:
-  - `scripts/format/buildify.sh` no longer scans `bazel/` or root `WORKSPACE`.
   - `scripts/lint/lint.sh` no longer restores `WORKSPACE` from `WORKSPACE.source`.
   - `scripts/deps/installer_base.sh` no longer treats `WORKSPACE` as a Bazel root file.
-  - `scripts/env/build.bash` comment updated to remove stale `bazel/third_party/...` path.
 
 ## Post-migration findings
 

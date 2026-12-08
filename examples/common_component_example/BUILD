@@ -1,11 +1,10 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//runtime:product.bzl", "runtime_product")
-load("//runtime:runtime.bzl", "runtime_module")
+load("//cyber:runtime.bzl", "cyber_module", "cyber_runtime")
 
 package(default_visibility = ["//visibility:public"])
 
-runtime_module(
-    name = "common_component_example",
+cyber_module(
+    name = "native_module",
     components = [":libcommon_component_example.so"],
     dags = [":common.dag"],
     executables = [
@@ -13,12 +12,12 @@ runtime_module(
         ":channel_test_writer",
     ],
     launches = [":common.launch"],
+    module_name = "common_component_example",
 )
 
-runtime_product(
-    name = "runtime",
-    default_launch = "launch/common_component_example/common.launch",
-    modules = [":common_component_example"],
+cyber_runtime(
+    name = "robot",
+    modules = [":native_module"],
 )
 
 cc_binary(

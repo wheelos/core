@@ -8,8 +8,9 @@ wheelos_core
 
 The code is organized under `cyber/`, with the public C++ entry point exposed through `cyber/cyber.h`. The project is built with Bazel and ships native runtime tools such as `cyber_launch`, `cyber_monitor`, and `cyber_recorder`.
 
-The reusable [unified runtime rules](runtime/README.md) assemble source-built
-modules into one relocatable development, installed, or archived product.
+The [runtime layout](runtime/README.md) defines one relocatable application
+directory for source builds and installations. Build a product, source its
+`bin/setup.bash`, and run the native Cyber tools.
 
 # Role in WheelOS
 
@@ -186,8 +187,16 @@ The Debian package provides the tools-only runtime under `/opt/wheelos/core`.
 # Examples
 
 The CPU example product uses the same runtime layout for source, archive and
-installation. See [source build and run](docs/guides/source-build-and-run.md)
-for the Core Ubuntu container and common/timer examples.
+installation:
+
+```bash
+bazel build //:robot
+source bazel-bin/robot/bin/setup.bash
+cyber_launch start launch/robot/robot.launch
+```
+
+See [source build and run](docs/guides/source-build-and-run.md) for the Core
+Ubuntu container and common/timer examples.
 
 # Documentation
 

@@ -16,13 +16,16 @@
 
 #include "cyber/component/component.h"
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 
 #include "gtest/gtest.h"
 
 #include "cyber/init.h"
-#include "cyber/metrics/metrics.h"
 #include "cyber/message/raw_message.h"
+#include "cyber/metrics/metrics.h"
 
 namespace apollo {
 namespace cyber {
@@ -41,8 +44,8 @@ class Component_A : public Component<M0, M1, M2, M3> {
   bool Init() { return ret_init; }
 
  private:
-  bool Proc(const std::shared_ptr<M0> &msg0, const std::shared_ptr<M1> &msg1,
-            const std::shared_ptr<M2> &msg2, const std::shared_ptr<M3> &msg3) {
+  bool Proc(const std::shared_ptr<M0>& msg0, const std::shared_ptr<M1>& msg1,
+            const std::shared_ptr<M2>& msg2, const std::shared_ptr<M3>& msg3) {
     return ret_proc;
   }
 };
@@ -54,7 +57,7 @@ class Component_B : public Component<M0, M1> {
   bool Init() { return ret_init; }
 
  private:
-  bool Proc(const std::shared_ptr<M0> &, const std::shared_ptr<M1> &) {
+  bool Proc(const std::shared_ptr<M0>&, const std::shared_ptr<M1>&) {
     return ret_proc;
   }
 };
@@ -66,8 +69,40 @@ class Component_C : public Component<M0> {
   bool Init() { return ret_init; }
 
  private:
-  bool Proc(const std::shared_ptr<M0> &) { return ret_proc; }
+  bool Proc(const std::shared_ptr<M0>&) { return ret_proc; }
 };
+
+class ResourceTestComponent : public ComponentBase {
+ public:
+  using ComponentBase::ResolveComponentConfigPath;
+  bool Init() override { return true; }
+};
+
+TEST(CommonComponent, DotRelativeAssetRemainsConfinedToAssets) {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "component_resource_test";
+  fs::create_directories(root / "assets");
+  fs::create_directories(root / "conf");
+  std::ofstream(root / "conf/example") << "test";
+  fs::create_symlink(root / "conf/example", root / "assets/escape");
+  const char* old_root = std::getenv("WHEELOS_RUNTIME_ROOT");
+  const bool had_root = old_root != nullptr;
+  const std::string saved_root = had_root ? old_root : "";
+  setenv("WHEELOS_RUNTIME_ROOT", root.c_str(), 1);
+  ResourceTestComponent component;
+  std::string resolved;
+  EXPECT_TRUE(
+      component.ResolveComponentConfigPath("./conf/example", &resolved));
+  EXPECT_EQ(fs::canonical(root / "conf/example").string(), resolved);
+  EXPECT_FALSE(
+      component.ResolveComponentConfigPath("./assets/escape", &resolved));
+  if (had_root) {
+    setenv("WHEELOS_RUNTIME_ROOT", saved_root.c_str(), 1);
+  } else {
+    unsetenv("WHEELOS_RUNTIME_ROOT");
+  }
+  fs::remove_all(root);
+}
 
 TEST(CommonComponent, init) {
   ret_proc = true;
@@ -79,24 +114,24 @@ TEST(CommonComponent, init) {
   auto msg_str4 = std::make_shared<message::RawMessage>();
 
   compcfg.set_name("perception");
-  apollo::cyber::proto::ReaderOption *read_opt = compcfg.add_readers();
+  apollo::cyber::proto::ReaderOption* read_opt = compcfg.add_readers();
   read_opt->set_channel("/perception/channel");
   auto comC = std::make_shared<Component_C<RawMessage>>();
   EXPECT_TRUE(comC->Initialize(compcfg));
   EXPECT_TRUE(comC->Process(msg_str1));
 
   compcfg.set_name("perception2");
-  apollo::cyber::proto::ReaderOption *read_opt2 = compcfg.add_readers();
+  apollo::cyber::proto::ReaderOption* read_opt2 = compcfg.add_readers();
   read_opt2->set_channel("/driver/channel1");
   auto comB = std::make_shared<Component_B<RawMessage, RawMessage>>();
   EXPECT_TRUE(comB->Initialize(compcfg));
   EXPECT_TRUE(comB->Process(msg_str1, msg_str2));
 
   compcfg.set_name("perception3");
-  apollo::cyber::proto::ReaderOption *read_opt3 = compcfg.add_readers();
+  apollo::cyber::proto::ReaderOption* read_opt3 = compcfg.add_readers();
   read_opt3->set_channel("/driver/channel2");
   compcfg.set_name("perception4");
-  apollo::cyber::proto::ReaderOption *read_opt4 = compcfg.add_readers();
+  apollo::cyber::proto::ReaderOption* read_opt4 = compcfg.add_readers();
   read_opt4->set_channel("/driver/channel3");
   auto comA = std::make_shared<
       Component_A<RawMessage, RawMessage, RawMessage, RawMessage>>();
@@ -115,23 +150,23 @@ TEST(CommonComponentFail, init) {
   auto msg_str4 = std::make_shared<message::RawMessage>();
 
   compcfg.set_name("perception_f");
-  apollo::cyber::proto::ReaderOption *read_opt = compcfg.add_readers();
+  apollo::cyber::proto::ReaderOption* read_opt = compcfg.add_readers();
   read_opt->set_channel("/perception/channel");
   auto comC = std::make_shared<Component_C<RawMessage>>();
   EXPECT_FALSE(comC->Initialize(compcfg));
   EXPECT_FALSE(comC->Process(msg_str1));
 
   compcfg.set_name("perception2_f");
-  apollo::cyber::proto::ReaderOption *read_opt2 = compcfg.add_readers();
+  apollo::cyber::proto::ReaderOption* read_opt2 = compcfg.add_readers();
   read_opt2->set_channel("/driver/channel1");
   auto comB = std::make_shared<Component_B<RawMessage, RawMessage>>();
   EXPECT_FALSE(comB->Initialize(compcfg));
   EXPECT_FALSE(comB->Process(msg_str1, msg_str2));
 
   compcfg.set_name("perception3_f");
-  apollo::cyber::proto::ReaderOption *read_opt3 = compcfg.add_readers();
+  apollo::cyber::proto::ReaderOption* read_opt3 = compcfg.add_readers();
   read_opt3->set_channel("/driver/channel2");
-  apollo::cyber::proto::ReaderOption *read_opt4 = compcfg.add_readers();
+  apollo::cyber::proto::ReaderOption* read_opt4 = compcfg.add_readers();
   read_opt4->set_channel("/driver/channel3");
   auto comA = std::make_shared<
       Component_A<RawMessage, RawMessage, RawMessage, RawMessage>>();
@@ -154,7 +189,8 @@ TEST(CommonComponent, ProcessFailureIsCountedOnce) {
   EXPECT_TRUE(component->Process(message));
 
   bool found = false;
-  for (const auto& endpoint : metrics::Registry::Instance().Snapshot().endpoints) {
+  for (const auto& endpoint :
+       metrics::Registry::Instance().Snapshot().endpoints) {
     if (endpoint.consumer == config.name() + ":component") {
       found = true;
       EXPECT_EQ(endpoint.callback_count, 2);
@@ -171,7 +207,7 @@ TEST(CommonComponent, ProcessFailureIsCountedOnce) {
 }  // namespace cyber
 }  // namespace apollo
 
-int main(int argc, char **argv) {
+int main(int argc, char** argv) {
   testing::InitGoogleTest(&argc, argv);
   apollo::cyber::Init(argv[0]);
   return RUN_ALL_TESTS();

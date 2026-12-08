@@ -45,7 +45,6 @@ def main():
         subprocess.run([venv_pip, "install", args.wheel], check=True)
 
         os.environ.pop("WHEELOS_RUNTIME_ROOT", None)
-        os.environ.pop("WHEELOS_CONFIG_ROOT", None)
         os.environ.pop("CYBER_PATH", None)
         os.environ.pop("APOLLO_ROOT_DIR", None)
 

@@ -57,8 +57,8 @@
 - `//tests/integration_test:examples_regression_tests` is the long-lived example coverage entrypoint. It covers binary payload integrity (including embedded `\0` bytes for the Fast CDR string patch path), 1 writer / N readers fanout, N writers / 1 reader fanin, multi-client service round trips, payload-size pub/sub stress, and service burst matrices. Keep these tests discovery-gated and rely on bounded completion plus low-bar throughput assertions instead of brittle absolute latency checks.
 - Run examples through the assembled product:
   ```bash
-  bazel build --config=ci //examples:runtime
-  source "$(bazel cquery --config=ci //examples:runtime --output=files)/bin/setup.bash"
+  bazel build --config=ci //:robot
+  source "$(bazel cquery --config=ci //:robot --output=files)/bin/setup.bash"
   listener
   talker
   ```

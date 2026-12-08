@@ -29,15 +29,19 @@ docker run --rm --name "$name" --network "$name" --ipc private \
     exec setpriv --reuid="$TEST_UID" --regid="$TEST_GID" --clear-groups \
       bash -euc '"'"'
         export HOME=/results
-        source /artifacts/fast/bin/setup.bash
-        python3 /artifacts/runtime_replay_test.py \
-          --core /opt/wheelos/core --sensor /opt/wheelos/sensor_kit \
-          --fast /artifacts/fast --schemas /artifacts/schemas.pb \
-          --outdir /results/mixed
-        source /artifacts/combined/bin/setup.bash
-        python3 /artifacts/runtime_replay_test.py \
-          --core /opt/wheelos/core --sensor /opt/wheelos/sensor_kit \
-          --fast /artifacts/combined --schemas /artifacts/schemas.pb \
-          --outdir /results/combined --combined
+        (
+          source /artifacts/fast/bin/setup.bash
+          python3 /artifacts/runtime_replay_test.py \
+            --core /opt/wheelos/core --sensor /opt/wheelos/sensor_kit \
+            --fast /artifacts/fast --schemas /artifacts/schemas.pb \
+            --outdir /results/mixed
+        )
+        (
+          source /artifacts/combined/bin/setup.bash
+          python3 /artifacts/runtime_replay_test.py \
+            --core /opt/wheelos/core --sensor /opt/wheelos/sensor_kit \
+            --fast /artifacts/combined --schemas /artifacts/schemas.pb \
+            --outdir /results/combined --combined
+        )
       '"'"'
   '

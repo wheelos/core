@@ -11,9 +11,9 @@ from pathlib import Path
 
 class RuntimeDeliveryTest(unittest.TestCase):
     def test_delivery_paths(self):
-        examples = (
-            Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"] / "examples"
-        )
+        runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
+        archive_file, deb_file = (runfiles / arg for arg in sys.argv[1:3])
+        smoke_test = Path(__file__).with_name("runtime_smoke_test.py")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             archive = root / "archive"
@@ -21,19 +21,19 @@ class RuntimeDeliveryTest(unittest.TestCase):
             archive.mkdir()
             installed.mkdir()
             subprocess.run(
-                ["tar", "-xzf", str(examples / "runtime.tar.gz"), "-C", str(archive)],
+                ["tar", "-xzf", str(archive_file), "-C", str(archive)],
                 check=True,
             )
             subprocess.run(
-                [str(examples / "runtime_install"), "--destdir=" + str(installed)],
+                ["dpkg-deb", "-x", str(deb_file), str(installed)],
                 check=True,
             )
-            for runtime in (archive, installed):
+            for runtime in (archive, installed / "opt/wheelos/robot"):
                 with self.subTest(runtime=runtime.name):
                     subprocess.run(
                         [
                             sys.executable,
-                            str(examples / "runtime_smoke_test.py"),
+                            str(smoke_test),
                             runtime,
                         ],
                         check=True,
@@ -42,4 +42,4 @@ class RuntimeDeliveryTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(argv=[sys.argv[0]])

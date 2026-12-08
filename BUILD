@@ -1,49 +1,86 @@
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_pkg//:pkg.bzl", "pkg_deb", "pkg_tar")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
-load("//runtime:product.bzl", "runtime_product")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
+load("//cyber:runtime.bzl", "cyber_runtime")
+load("//runtime:runtime.bzl", "runtime_archive")
 load("//tools/sdk:cc_headers.bzl", "cc_sdk_headers")
 
 package(default_visibility = ["//:internal"])
 
-runtime_product(
+cyber_runtime(
+    name = "robot",
+    modules = [
+        "//examples:native_examples",
+        "//examples:native_python_examples",
+        "//examples:robot_launch",
+        "//examples/common_component_example:native_module",
+        "//examples/record_play:native_module",
+        "//examples/timer_component_example:native_module",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+runtime_archive(
+    name = "robot_archive",
+    runtime = ":robot",
+)
+
+pkg_tar(
+    name = "robot_tar",
+    extension = "tar.gz",
+    package_file_name = "robot.tar.gz",
+    visibility = ["//visibility:public"],
+    deps = [":robot_archive"],
+)
+
+pkg_tar(
+    name = "robot_deb_data",
+    package_dir = "/opt/wheelos/robot",
+    deps = [":robot_archive"],
+)
+
+pkg_deb(
+    name = "robot_deb",
+    architecture = "amd64",
+    data = ":robot_deb_data",
+    depends = [
+        "libatomic1",
+        "libc6 (>= 2.35)",
+        "libgcc-s1",
+        "libstdc++6",
+        "libtinfo6",
+        "python3 (>= 3.10)",
+        "python3 (<< 3.11)",
+        "zlib1g",
+    ],
+    description = "WheelOS example robot runtime",
+    maintainer = "WheelOS",
+    package = "wheelos-robot",
+    version = "1.0.6",
+    visibility = ["//visibility:public"],
+)
+
+cyber_runtime(
     name = "core",
     modules = [],
     visibility = ["//visibility:public"],
 )
 
-filegroup(
-    name = "shell_env_scripts",
-    srcs = [
-        "scripts/env/container_bashrc.sh",
-        "scripts/env/wheelos-core.sh",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-pkg_files(
-    name = "core_deb_profile",
-    srcs = ["scripts/env/wheelos-core.sh"],
-    attributes = pkg_attributes(mode = "0644"),
-    prefix = "/etc/profile.d",
+runtime_archive(
+    name = "core_archive",
+    runtime = ":core",
 )
 
 pkg_tar(
     name = "core_deb_opt",
-    srcs = [":core_files"],
     package_dir = "/opt/wheelos/core",
-)
-
-pkg_tar(
-    name = "core_deb_data",
-    srcs = [":core_deb_profile"],
-    deps = [":core_deb_opt"],
+    deps = [":core_archive"],
 )
 
 pkg_deb(
     name = "core_deb",
     architecture = "amd64",
-    data = ":core_deb_data",
+    data = ":core_deb_opt",
     depends = [
         "libatomic1",
         "libc6 (>= 2.35)",

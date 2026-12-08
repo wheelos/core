@@ -51,6 +51,6 @@ py_binary(
 )
 ```
 
-Legacy `from cyber.python.cyber_py3 import cyber` imports remain supported via a
-compatibility shim during migration. See `cyber/python/cyber_py3/examples/` for
-publisher, subscriber, service, timer, and record examples.
+See `examples/pycyber/` for Bazel-based publisher, subscriber, service, timer,
+and record examples. Some use repository-only test protobufs that are not
+included in the wheel.

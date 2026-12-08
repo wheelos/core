@@ -105,9 +105,8 @@ against the source targets or the separately assembled SDK for public headers.
 
 ### Python consumers
 
-Use the unified `pycyber` import path (which works identically in Bazel,
-unified runtimes, and `pip install pycyber`; `cyber.python.cyber_py3` remains as
-a compatibility shim):
+Use the unified `pycyber` import path in Bazel, unified runtimes, and
+`pip install pycyber`:
 
 ```python
 from pycyber import cyber

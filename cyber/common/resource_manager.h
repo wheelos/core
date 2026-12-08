@@ -24,7 +24,6 @@ namespace common {
 
 class ResourceManager {
  public:
-  static bool InitializeConfigRoot();
   static bool ResolveConfigPath(const std::string& default_path,
                                 std::string* selected_path);
   static bool LoadConfigProto(const std::string& default_path,

@@ -58,13 +58,12 @@ class ShutdownExitTest(unittest.TestCase):
             )
 
     def test_process_exit_without_explicit_shutdown(self):
-        self.run_child(
-            """
+        self.run_child("""
             import time
 
-            from cyber.python.cyber_py3 import cyber
-            from cyber.python.cyber_py3 import cyber_timer
-            from cyber.python.cyber_py3 import parameter
+            from pycyber import cyber
+            from pycyber import cyber_timer
+            from pycyber import parameter
 
             cyber.init()
             node = cyber.Node("pycyber_exit_test")
@@ -73,17 +72,15 @@ class ShutdownExitTest(unittest.TestCase):
             timer = cyber_timer.Timer(10, lambda: None, 0)
             timer.start()
             time.sleep(0.05)
-            """
-        )
+            """)
 
     def test_shutdown_inside_timer_callback(self):
-        self.run_child(
-            """
+        self.run_child("""
             import threading
             import time
 
-            from cyber.python.cyber_py3 import cyber
-            from cyber.python.cyber_py3 import cyber_timer
+            from pycyber import cyber
+            from pycyber import cyber_timer
 
             fired = threading.Event()
 
@@ -104,16 +101,14 @@ class ShutdownExitTest(unittest.TestCase):
                 raise RuntimeError("timer callback did not run")
             if not cyber.is_shutdown():
                 raise RuntimeError("shutdown from timer callback did not complete")
-            """
-        )
+            """)
 
     def test_node_close_inside_reader_callback(self):
-        self.run_child(
-            """
+        self.run_child("""
             import threading
             import time
 
-            from cyber.python.cyber_py3 import cyber
+            from pycyber import cyber
             from cyber.proto.unit_test_pb2 import ChatterBenchmark
 
             closed = threading.Event()
@@ -145,8 +140,7 @@ class ShutdownExitTest(unittest.TestCase):
 
             writer_node.close()
             cyber.shutdown()
-            """
-        )
+            """)
 
 
 if __name__ == "__main__":

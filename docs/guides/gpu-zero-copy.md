@@ -40,10 +40,11 @@ NvSci SDK libraries must be installed. CUDA-only GPU targets are marked
 incompatible in the default CPU build, so commands such as `bazel build
 //cyber/...` do not try to compile CUDA examples or tests.
 
-Select the built GPU product (this also activates it across container shells):
+Build and source the GPU product:
 
 ```bash
-use-runtime //examples:gpu_runtime -- --config=cuda
+bazel build --config=cuda //examples:gpu_robot
+source bazel-bin/examples/gpu_robot/bin/setup.bash
 ```
 
 ## Start the listener and talker
