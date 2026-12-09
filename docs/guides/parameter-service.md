@@ -26,7 +26,7 @@ The parameter service is used for runtime configuration and dynamic system setti
 ```bash
 bazel build //examples:robot
 source bazel-bin/examples/robot/bin/setup.bash
-example parameter
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" parameter
 ```
 
 ## Common patterns

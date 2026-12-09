@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import unittest
 import uuid
 from pathlib import Path
@@ -19,21 +21,59 @@ class RuntimeLibraryTest(unittest.TestCase):
         shutil.copytree(Path(__file__).parent / "fixture_layout", root, symlinks=True)
         for path, _, _ in os.walk(root):
             Path(path).chmod(0o755)
-        result = subprocess.run(
-            [
-                "bash",
-                "-c",
-                'source "$1/bin/setup.bash"; fixture_diagnose "space argument"',
-                "test",
-                str(root),
-            ],
-            env={"PATH": os.environ["PATH"], "LD_LIBRARY_PATH": "/not/a/build/cache"},
-            capture_output=True,
-            text=True,
-            check=False,
+        for module in ("example", "another_example"):
+            result = subprocess.run(
+                [
+                    "bash",
+                    "-c",
+                    'source "$1/bin/setup.bash"; '
+                    '"$1/bin/$2/fixture_diagnose" "space argument"',
+                    "test",
+                    str(root),
+                    module,
+                ],
+                env={
+                    "PATH": os.environ["PATH"],
+                    "LD_LIBRARY_PATH": "/not/a/build/cache",
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), [str(root), ["space argument"]])
+
+    def test_product_replaces_module_config(self):
+        root = Path(__file__).parent / "product_override_layout"
+        self.assertEqual(
+            (root / "conf/example/example.conf").read_text(),
+            (Path(__file__).parent / "tests/models/model.txt").read_text(),
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), [str(root), ["space argument"]])
+
+    def test_product_installs_custom_tool_as_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(__file__).parent / "fixture_archive.tar"
+            with tarfile.open(archive) as product:
+                product.extractall(directory)
+            for root in (Path(__file__).parent / "fixture_layout", Path(directory)):
+                with self.subTest(root=root):
+                    result = subprocess.run(
+                        [
+                            "bash",
+                            "-c",
+                            'source "$1/bin/setup.bash"; '
+                            '"$1/bin/fixture_tool" "tool argument"',
+                            "test",
+                            str(root),
+                        ],
+                        env={"PATH": os.environ["PATH"]},
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(
+                        json.loads(result.stdout), [str(root), ["tool argument"]]
+                    )
 
     def test_declared_shared_library_closure_is_relocatable(self):
         directory = Path(".runtime-libraries-" + uuid.uuid4().hex).resolve()

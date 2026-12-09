@@ -7,6 +7,20 @@ discovery, or transport.
 
 ## Rules / Facts
 
+- Source-built, archived, and installed products expose the same runtime
+  layout and user workflow: source `bin/setup.bash`, then use Core's
+  `mainboard`, `cyber_launch`, and `cyber_*` tools.
+- Algorithm modules contribute components and their own DAGs, Launch files,
+  configuration, flags, and assets; they do not bundle a separate Core runtime.
+  The product selects modules and dependency versions, collects shared
+  libraries once, and rejects conflicting contributions.
+- Core owns runtime tools and the resource-loading contract for both Core and
+  modules. Relative configuration, DAGs, Launch files, and assets resolve
+  against the selected runtime, not the caller's working directory.
+- One shared Cyber runtime means one selected runtime library per product,
+  not necessarily a single monolithic `.so`; each process loads its own
+  mapping. ABI, static-link, plugin, and external system dependencies still
+  require product-level validation. Component gflags are process-global.
 - `cyber/cyber.h` is the public entry point; `cyber/init.cc` owns framework
   startup and shutdown.
 - `Node` exposes pub/sub through the channel API and RPC through the service
@@ -39,6 +53,10 @@ discovery, or transport.
 
 ## Sources
 
+- `runtime/runtime.bzl`
+- `runtime/materialize_runtime.py`
+- `docs/reference/runtime-composition.md`
+- `cyber/common/resource_manager.*`
 - `cyber/cyber.h`
 - `cyber/init.cc`
 - `cyber/node/`

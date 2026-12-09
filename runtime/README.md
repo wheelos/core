@@ -14,7 +14,7 @@ layout.
 │   ├── cyber_launch
 │   ├── cyber_recorder
 │   ├── cyber_monitor
-│   └── <application executables>
+│   └── <module>/<application executables>
 ├── lib/
 │   ├── lib*.so*
 │   └── python/
@@ -38,15 +38,14 @@ For one DAG, use:
 mainboard -d dag/localization/localization.dag
 ```
 
-The development container may source the selected runtime setup automatically.
-It is not required to use a container-specific command to build or run a
-runtime.
+The development container does not select a runtime automatically. Use the
+same explicit setup command inside or outside the container.
 
 ## Directory contract
 
 | Directory | Contents |
 | --- | --- |
-| `bin/` | Native and Python executables. `setup.bash` exports the runtime environment. |
+| `bin/` | Core tools and module executables under `bin/<module>/`. `setup.bash` exports the runtime environment. |
 | `lib/` | Core libraries, module shared libraries, third-party libraries, and Python extensions. Component libraries live directly in `lib/`. |
 | `conf/` | Cyber configuration and application configuration, optionally organized by module. |
 | `dag/` | Component DAG files. |
@@ -67,9 +66,9 @@ selected module into one runtime directory. Application repositories provide
 two small declarations:
 
 ```python
-load("@wheelos_core//cyber:runtime.bzl", "cyber_module")
+load("@wheelos_core//runtime:runtime.bzl", "runtime_module")
 
-cyber_module(
+runtime_module(
     name = "localization",
     components = [":liblocalization.so"],
     confs = glob(["conf/**"]),
@@ -80,11 +79,11 @@ cyber_module(
 ```
 
 ```python
-load("@wheelos_core//cyber:runtime.bzl", "cyber_runtime")
+load("@wheelos_core//runtime:runtime.bzl", "runtime_product")
 load("@wheelos_core//runtime:runtime.bzl", "runtime_archive")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
-cyber_runtime(
+runtime_product(
     name = "robot",
     modules = [
         "@localization//:localization",
@@ -104,7 +103,7 @@ pkg_tar(
 )
 ```
 
-`cyber_module` declares module-owned inputs. `cyber_runtime` assembles Core
+`runtime_module` declares module-owned inputs. `runtime_product` assembles Core
 tools, Python bindings, selected modules, and a standard runtime directory.
 No module or runtime rule starts a process.
 
@@ -118,7 +117,9 @@ Use `files` for explicit module-owned destinations, such as
 
 `runtime_archive` preserves executable permissions and interpreter symlinks
 when packaging the Bazel directory artifact. Source builds, archives, and
-installations use the same filesystem layout.
+installations use the same filesystem layout. When runfiles reference the same
+declared shared library or Python extension, they use relative links to the
+product's copy, so relocation does not require duplicate binaries.
 
 ## Environment
 
@@ -132,7 +133,8 @@ installations use the same filesystem layout.
 - replaces environment entries from a previously sourced runtime without
   retaining Bazel cache paths.
 
-Native C++ commands can derive the runtime root from `/proc/self/exe`. Source
+Native C++ commands in `bin/` or `bin/<module>/` can derive the runtime root
+from `/proc/self/exe`. Source
 the setup before running tools: Python commands and shared-library lookup use
 the environment it configures. Container-specific libraries, such as TensorRT
 and CUDA, are supplied by the host/container environment.

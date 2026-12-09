@@ -598,6 +598,21 @@ def _process_options(module):
             environment[var.tag] = var.text or ""
     runtime_root = environment.get("WHEELOS_RUNTIME_ROOT")
     selected_root = os.getenv("WHEELOS_RUNTIME_ROOT")
+    if (
+        process_type == "binary"
+        and executable
+        and executable.startswith("bin/")
+        and selected_root
+    ):
+        if ".." in executable.split("/"):
+            raise ValueError("Binary executable contains parent traversal")
+        bin_root = os.path.realpath(os.path.join(selected_root, "bin"))
+        resolved = os.path.realpath(os.path.join(selected_root, executable))
+        if not _path_is_within(bin_root, resolved):
+            raise ValueError("Binary executable escapes runtime bin")
+        if not os.path.isfile(resolved) or not os.access(resolved, os.X_OK):
+            raise ValueError("Binary executable is not executable: " + executable)
+        executable = resolved
     if runtime_root is not None and selected_root:
         if not os.path.isabs(runtime_root) or os.path.realpath(
             runtime_root

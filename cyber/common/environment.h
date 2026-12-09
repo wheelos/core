@@ -116,9 +116,14 @@ inline const std::string WorkRoot() {
 
   std::error_code ec;
   const auto executable = std::filesystem::read_symlink("/proc/self/exe", ec);
-  if (!ec && executable.parent_path().filename() == "bin") {
-    const auto root = executable.parent_path().parent_path();
-    if (std::filesystem::is_regular_file(root / "conf" / "cyber.pb.conf", ec) &&
+  if (!ec) {
+    auto bin = executable.parent_path();
+    if (bin.filename() != "bin") {
+      bin = bin.parent_path();
+    }
+    const auto root = bin.parent_path();
+    if (bin.filename() == "bin" &&
+        std::filesystem::is_regular_file(root / "conf" / "cyber.pb.conf", ec) &&
         !ec) {
       return root.string();
     }

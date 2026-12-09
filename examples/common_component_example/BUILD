@@ -1,9 +1,9 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
-load("//cyber:runtime.bzl", "cyber_module", "cyber_runtime")
+load("//runtime:runtime.bzl", "runtime_module", "runtime_product")
 
 package(default_visibility = ["//visibility:public"])
 
-cyber_module(
+runtime_module(
     name = "native_module",
     components = [":libcommon_component_example.so"],
     dags = [":common.dag"],
@@ -15,7 +15,7 @@ cyber_module(
     module_name = "common_component_example",
 )
 
-cyber_runtime(
+runtime_product(
     name = "robot",
     modules = [":native_module"],
 )

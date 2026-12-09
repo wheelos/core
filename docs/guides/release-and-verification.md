@@ -140,7 +140,10 @@ as `WHEELOS_RUNTIME_LOCKFILE` to `scripts/testing/build_runtime_products.sh`
 and use clean checkouts of the exact source revisions recorded in the manifest.
 Dirty or non-Git sources cannot be reproduced from the manifest alone. A newly
 generated lockfile is evidence of that run's resolution, not a previously pinned
-release.
+release. The workflow tests both a mixed-install compatibility scenario and a
+combined product; only the combined product is the recommended deployment
+model. Checksums cover the recorded files in both runtime trees as well as the
+packages and metadata; they do not prove ABI compatibility or detect added files.
 
 ## Mandatory release qualification
 

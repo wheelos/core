@@ -23,10 +23,10 @@ A service exposes a callable API, and a client sends a request and receives a re
 ```bash
 bazel build //examples:robot
 source bazel-bin/examples/robot/bin/setup.bash
-example service
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" service
 # In a second container terminal:
 source /workspace/bazel-bin/examples/robot/bin/setup.bash
-example client
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" client
 ```
 
 If you are running from a Bazel-built environment, use the repository entry points or the target-specific Bazel flow for your build.

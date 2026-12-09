@@ -14,6 +14,43 @@ import cyber_launch
 
 
 class LaunchProcessTest(unittest.TestCase):
+    def test_module_binary_resolves_from_selected_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "runtime"
+            executable = root / "bin/localization/diagnose"
+            executable.parent.mkdir(parents=True)
+            executable.write_text("#!/bin/sh\nexit 0\n")
+            executable.chmod(0o755)
+            with mock.patch.dict(os.environ, {"WHEELOS_RUNTIME_ROOT": str(root)}):
+                module = ET.fromstring(
+                    "<module><type>binary</type>"
+                    "<executable>bin/localization/diagnose</executable></module>"
+                )
+                options = cyber_launch._process_options(module)
+                self.assertEqual(options["executable"], str(executable))
+                process = cyber_launch.ProcessWrapper(
+                    options["executable"],
+                    0,
+                    [],
+                    "diagnose",
+                    "binary",
+                    "",
+                    working_directory=directory,
+                    explicit_executable=True,
+                )
+                self.assertEqual(process.start(), 0)
+                self.assertEqual(process.wait(timeout=10), 0)
+                module.find("executable").text = "bin/../outside"
+                with self.assertRaisesRegex(ValueError, "parent traversal"):
+                    cyber_launch._process_options(module)
+                outside = Path(directory) / "outside"
+                outside.write_text("#!/bin/sh\nexit 0\n")
+                outside.chmod(0o755)
+                (executable.parent / "escape").symlink_to(outside)
+                module.find("executable").text = "bin/localization/escape"
+                with self.assertRaisesRegex(ValueError, "escapes"):
+                    cyber_launch._process_options(module)
+
     def test_runtime_mainboard_does_not_redirect_to_legacy_wrapper(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

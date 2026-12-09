@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Hermetic Python runtime/runfiles relocation fixture."""
 
 import json

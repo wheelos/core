@@ -10,12 +10,6 @@ import shutil
 import tarfile
 from pathlib import Path, PurePosixPath
 
-PYTHON_COMMANDS = (
-    "cyber_launch",
-    "cyber_node",
-    "cyber_channel",
-    "cyber_service",
-)
 DATA_ROOTS = ("conf", "dag", "launch", "assets", "models")
 
 
@@ -207,11 +201,17 @@ def materialize(manifest, root, mode_manifest=None):
         if destination.endswith("/") and not Path(source).is_dir():
             destination += Path(source).name
         add(source, destination)
+    library_destinations = {}
     for item in manifest.get("libraries", []):
         source, destination = (
             item if isinstance(item, list) else (item, "lib/" + Path(item).name)
         )
         add(source, destination)
+        if destination.startswith("lib/"):
+            library_destinations.setdefault(Path(source).resolve(), destination)
+    for destination, source in copies.items():
+        if destination.startswith("lib/python/") and destination.endswith(".so"):
+            library_destinations.setdefault(source.resolve(), destination)
     for destination in executables:
         if destination not in copies:
             raise FileNotFoundError(f"required runtime executable: {destination}")
@@ -241,6 +241,10 @@ def materialize(manifest, root, mode_manifest=None):
     for key, source in copies.items():
         target = root / key
         target.parent.mkdir(parents=True, exist_ok=True)
+        library = library_destinations.get(source.resolve())
+        if library and library != key and (".runfiles/" in key or "/runfiles/" in key):
+            target.symlink_to(os.path.relpath(root / library, target.parent))
+            continue
         shutil.copy2(source, target)
         data = key.split("/", 1)[0] in DATA_ROOTS
         target.chmod(0o755 if not data and source.stat().st_mode & 0o111 else 0o644)
@@ -262,14 +266,9 @@ def materialize(manifest, root, mode_manifest=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(contents)
         target.chmod(0o755 if key.startswith("bin/") else 0o644)
-    for name in ("mainboard", "cyber_recorder", "cyber_monitor"):
-        target = root / "bin" / name
-        if target.is_file():
-            target.chmod(target.stat().st_mode | 0o111)
-    for name in PYTHON_COMMANDS:
-        target = root / "bin" / name
-        if target.is_file():
-            target.chmod(target.stat().st_mode | 0o111)
+    for destination in executables:
+        target = root / destination
+        target.chmod(target.stat().st_mode | 0o111)
     if mode_manifest is not None:
         Path(mode_manifest).write_text(
             json.dumps(

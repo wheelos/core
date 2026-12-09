@@ -1,9 +1,9 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//cyber:runtime.bzl", "cyber_module")
+load("//runtime:runtime.bzl", "runtime_module")
 
 package(default_visibility = ["//visibility:public"])
 
-cyber_module(
+runtime_module(
     name = "native_module",
     executables = [
         ":pod_image_publisher",

@@ -109,6 +109,8 @@ class RuntimeProductsTest(unittest.TestCase):
             (self.execroot / name).write_text(name)
         for name in ("fast", "combined"):
             (self.execroot / name).mkdir()
+            (self.execroot / name / "library.so").write_text(name)
+            (self.execroot / name / "library-link.so").symlink_to("library.so")
         self.fast = self.root / "fast"
         (self.fast / "tests").mkdir(parents=True)
         (self.fast / "tests/runtime_replay_test.py").write_text("fixture\n")
@@ -182,6 +184,20 @@ esac
             check=True,
             capture_output=True,
         )
+        for name in ("fast", "combined"):
+            library = self.artifacts / name / "library.so"
+            original = library.read_text()
+            library.write_text("changed")
+            result = subprocess.run(
+                ["sha256sum", "--check", "SHA256SUMS"],
+                cwd=self.artifacts,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f"{name}/library.so: FAILED", result.stdout)
+            self.assertIn(f"{name}/library-link.so: FAILED", result.stdout)
+            library.write_text(original)
 
     def test_supplied_lockfile_is_enforced_without_regeneration(self):
         lockfile = self.root / "pinned.lock"

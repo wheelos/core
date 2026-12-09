@@ -79,8 +79,8 @@ Run the binaries from separate terminals after sourcing the runtime:
 
 ```bash
 source bazel-bin/robot/bin/setup.bash
-talker
-listener
+"$WHEELOS_RUNTIME_ROOT/bin/examples/talker"
+"$WHEELOS_RUNTIME_ROOT/bin/examples/listener"
 ```
 
 ## Services and clients

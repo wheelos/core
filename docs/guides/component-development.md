@@ -7,8 +7,8 @@ required. Enter the [Core Ubuntu container](source-build-and-run.md) first.
 ## What goes where
 
 `cc_binary` compiles the component into a shared library. A DAG names that
-library and the registered component class. `cyber_module` declares module
-inputs, and `cyber_runtime` assembles the application directory. A Launch file
+library and the registered component class. `runtime_module` declares module
+inputs, and `runtime_product` assembles the application directory. A Launch file
 is optional for this single-DAG example.
 
 ## Create the component
@@ -57,7 +57,7 @@ Create `hello_component/BUILD`:
 
 ```starlark
 load("@rules_cc//cc:defs.bzl", "cc_binary")
-load("@wheelos_core//cyber:runtime.bzl", "cyber_module", "cyber_runtime")
+load("@wheelos_core//runtime:runtime.bzl", "runtime_module", "runtime_product")
 
 cc_binary(
     name = "libhello_component.so",
@@ -67,20 +67,20 @@ cc_binary(
     deps = ["@wheelos_core//cyber"],
 )
 
-cyber_module(
+runtime_module(
     name = "hello",
     components = [":libhello_component.so"],
     dags = [":hello.dag"],
 )
 
-cyber_runtime(
+runtime_product(
     name = "robot",
     modules = [":hello"],
 )
 ```
 
-Business modules normally export `cyber_module` only and let the application
-repository assemble `cyber_runtime`. Downstream repositories load rules from
+Business modules normally export `runtime_module` only and let the application
+repository assemble `runtime_product`. Downstream repositories load rules from
 their configured Core Bzlmod repository name.
 
 ## Build and run
@@ -112,7 +112,7 @@ optional `hello.launch` for the component above is:
 </cyber>
 ```
 
-Declare it in `cyber_module` as `launches = [":hello.launch"]` and run it
+Declare it in `runtime_module` as `launches = [":hello.launch"]` and run it
 with:
 
 ```bash
@@ -131,9 +131,9 @@ requires both example writers to publish before `Proc()` runs.
   name. Compiling a `.so` alone does not place it in a runtime.
 - If the class cannot be created, check that `class_name` exactly matches the
   registered class.
-- Without `cyber_module`, a compiled library is not automatically contributed
+- Without `runtime_module`, a compiled library is not automatically contributed
   to a runtime. The application repository controls which module declarations
-  are selected by `cyber_runtime`.
+  are selected by `runtime_product`.
 - Pass a DAG or Launch path directly to `mainboard` or `cyber_launch`.
 
 See the [runtime assembly reference](../reference/runtime-composition.md) for

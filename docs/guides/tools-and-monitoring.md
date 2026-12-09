@@ -26,7 +26,7 @@ bazel build //:robot
 source bazel-bin/robot/bin/setup.bash
 ```
 
-Installed bundle (already on `PATH` in new login shells, or load full env with):
+For an installed bundle:
 
 ```bash
 source /opt/wheelos/core/bin/setup.bash

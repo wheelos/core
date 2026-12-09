@@ -1,17 +1,17 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_cuda//cuda:defs.bzl", "cuda_library", "requires_cuda")
 load("@rules_python//python:defs.bzl", "py_test")
-load("//cyber:runtime.bzl", "cyber_module", "cyber_runtime")
+load("//runtime:runtime.bzl", "runtime_module", "runtime_product")
 
 package(default_visibility = ["//visibility:public"])
 
-cyber_module(
+runtime_module(
     name = "robot_launch",
     launches = ["robot.launch"],
     module_name = "robot",
 )
 
-cyber_module(
+runtime_module(
     name = "native_examples",
     executables = [
         ":listener",
@@ -25,13 +25,13 @@ cyber_module(
     module_name = "examples",
 )
 
-cyber_module(
+runtime_module(
     name = "native_python_examples",
     executables = ["//examples/pycyber:example"],
     module_name = "python_examples",
 )
 
-cyber_runtime(
+runtime_product(
     name = "robot",
     modules = [
         ":native_examples",
@@ -87,7 +87,7 @@ test_suite(
     ],
 )
 
-cyber_module(
+runtime_module(
     name = "gpu_examples",
     executables = [
         ":gpu_inference_listener",
@@ -97,7 +97,7 @@ cyber_module(
     ],
 )
 
-cyber_runtime(
+runtime_product(
     name = "gpu_runtime",
     modules = [":gpu_examples"],
 )

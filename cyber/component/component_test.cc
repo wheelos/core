@@ -27,6 +27,9 @@
 #include "cyber/message/raw_message.h"
 #include "cyber/metrics/metrics.h"
 
+DEFINE_string(component_resource_test_flag, "default",
+              "Flag used by component resource tests.");
+
 namespace apollo {
 namespace cyber {
 
@@ -74,9 +77,34 @@ class Component_C : public Component<M0> {
 
 class ResourceTestComponent : public ComponentBase {
  public:
+  using ComponentBase::LoadConfigFiles;
   using ComponentBase::ResolveComponentConfigPath;
   bool Init() override { return true; }
 };
+
+TEST(CommonComponent, LoadsComponentFlagFile) {
+  namespace fs = std::filesystem;
+  const char* test_tmpdir = std::getenv("TEST_TMPDIR");
+  ASSERT_NE(test_tmpdir, nullptr);
+  const fs::path root = fs::path(test_tmpdir) / "component_flag_runtime";
+  fs::create_directories(root / "conf");
+  std::ofstream(root / "conf/example.flags")
+      << "--component_resource_test_flag=loaded\n";
+
+  const char* old_root = std::getenv("WHEELOS_RUNTIME_ROOT");
+  const bool had_root = old_root != nullptr;
+  const std::string saved_root = had_root ? old_root : "";
+  google::FlagSaver saved_flags;
+  setenv("WHEELOS_RUNTIME_ROOT", root.c_str(), 1);
+  ResourceTestComponent component;
+  EXPECT_TRUE(component.LoadConfigFiles("", "conf/example.flags"));
+  EXPECT_EQ(FLAGS_component_resource_test_flag, "loaded");
+  if (had_root) {
+    setenv("WHEELOS_RUNTIME_ROOT", saved_root.c_str(), 1);
+  } else {
+    unsetenv("WHEELOS_RUNTIME_ROOT");
+  }
+}
 
 TEST(CommonComponent, DotRelativeAssetRemainsConfinedToAssets) {
   namespace fs = std::filesystem;

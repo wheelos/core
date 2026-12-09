@@ -17,7 +17,37 @@ if not runtime.is_absolute() and os.environ.get("TEST_SRCDIR"):
 RUNTIME = runtime.resolve()
 
 
+def copy_runtime(destination):
+    shutil.copytree(
+        RUNTIME, destination, symlinks=not (RUNTIME / "bin/setup.bash").is_symlink()
+    )
+
+
 class NativeRuntimeTest(unittest.TestCase):
+    def test_product_shares_core_library(self):
+        library = RUNTIME / "lib/libcyber_Slibcyber_Ucore.so"
+        self.assertTrue(library.is_file())
+        runfiles_projection = (RUNTIME / "bin/setup.bash").is_symlink()
+        if not runfiles_projection:
+            self.assertFalse(library.is_symlink())
+        paths = list(RUNTIME.rglob("libcyber_Slibcyber_Ucore.so"))
+        self.assertIn(library, paths)
+        for path in paths:
+            if path != library:
+                self.assertTrue(path.is_symlink(), str(path))
+                if not runfiles_projection:
+                    self.assertFalse(path.readlink().is_absolute())
+                self.assertEqual(path.resolve(), library.resolve())
+
+        extension = RUNTIME / "lib/python/_main/cyber/python/internal/_cyber_wrapper.so"
+        self.assertTrue(extension.is_file())
+        for path in RUNTIME.rglob("_cyber_wrapper.so"):
+            if path != extension:
+                self.assertTrue(path.is_symlink(), str(path))
+                if not runfiles_projection:
+                    self.assertFalse(path.readlink().is_absolute())
+                self.assertEqual(path.resolve(), extension.resolve())
+
     def test_setup_loads_python_bindings(self):
         env = dict(os.environ)
         for key in (
@@ -48,7 +78,7 @@ class NativeRuntimeTest(unittest.TestCase):
             [
                 "bash",
                 "-c",
-                'source "$1/bin/setup.bash" && example time',
+                'source "$1/bin/setup.bash" && "$1/bin/python_examples/example" time',
                 "test",
                 str(RUNTIME),
             ],
@@ -63,7 +93,30 @@ class NativeRuntimeTest(unittest.TestCase):
     def test_relocated_runtime_runs_native_timer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "runtime with spaces"
-            shutil.copytree(RUNTIME, root)
+            copy_runtime(root)
+            (root / "assets/example").mkdir(parents=True)
+            (root / "assets/example/config.pb.txt").write_text("content: 'test'\n")
+            (root / "conf/example.pb.txt").write_text("content: 'test'\n")
+            (root / "conf/example.flags").write_text("--minloglevel=0\n")
+            common_dag = root / "dag/common_component_example/common.dag"
+            common_dag.chmod(0o644)
+            common_dag.write_text(
+                common_dag.read_text().replace(
+                    'name : "common"',
+                    'name : "common"\n'
+                    '            config_file_path: "conf/example.pb.txt"',
+                )
+            )
+            dag = root / "dag/timer_component_example/timer.dag"
+            dag.chmod(0o644)
+            dag.write_text(
+                dag.read_text().replace(
+                    "interval : 10",
+                    'config_file_path: "assets/example/config.pb.txt"\n'
+                    '            flag_file_path: "conf/example.flags"\n'
+                    "            interval : 10",
+                )
+            )
             env = dict(os.environ)
             for key in (
                 "WHEELOS_RUNTIME_ROOT",
@@ -82,8 +135,9 @@ class NativeRuntimeTest(unittest.TestCase):
                         "bash",
                         "-c",
                         'source "$1/bin/setup.bash" && unset WHEELOS_RUNTIME_ROOT && '
-                        "exec mainboard -d "
-                        "dag/timer_component_example/timer.dag",
+                        "exec mainboard "
+                        "-d dag/common_component_example/common.dag "
+                        "-d dag/timer_component_example/timer.dag",
                         "test",
                         str(root),
                     ],
@@ -95,14 +149,34 @@ class NativeRuntimeTest(unittest.TestCase):
                 try:
                     deadline = time.monotonic() + 25
                     while time.monotonic() < deadline and process.poll() is None:
-                        if (
-                            "timer_component_example: Write drivermsg"
-                            in log.read_text()
+                        text = log.read_text()
+                        if all(
+                            marker in text
+                            for marker in (
+                                "Commontest component init",
+                                "timer_component_example: Write drivermsg",
+                                '[CONFIG] "conf/example.pb.txt"',
+                                "[ASSET] example/config.pb.txt",
+                                '[CONFIG] "conf/example.flags"',
+                            )
                         ):
                             break
                         time.sleep(0.1)
                     else:
                         self.fail(log.read_text())
+                    mapped_core = {
+                        line.split(maxsplit=5)[-1].strip()
+                        for line in Path(f"/proc/{process.pid}/maps")
+                        .read_text()
+                        .splitlines()
+                        if "libcyber_Slibcyber_Ucore.so" in line
+                    }
+                    self.assertEqual(
+                        mapped_core, {str(root / "lib/libcyber_Slibcyber_Ucore.so")}
+                    )
+                    maps = Path(f"/proc/{process.pid}/maps").read_text()
+                    self.assertIn("libcommon_component_example.so", maps)
+                    self.assertIn("libtimer_component_example.so", maps)
                 finally:
                     if process.poll() is None:
                         process.send_signal(signal.SIGINT)
@@ -116,7 +190,7 @@ class NativeRuntimeTest(unittest.TestCase):
     def test_cyber_launch_starts_timer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "runtime"
-            shutil.copytree(RUNTIME, root)
+            copy_runtime(root)
             env = dict(os.environ)
             for key in (
                 "WHEELOS_RUNTIME_ROOT",

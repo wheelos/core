@@ -1,8 +1,7 @@
 """Analysis regressions for module ownership and composition."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
-load("//cyber:runtime.bzl", "cyber_module", "cyber_runtime")
-load(":runtime.bzl", "RuntimeModuleInfo", "runtime_category_path")
+load(":runtime.bzl", "RuntimeModuleInfo", "runtime_category_path", "runtime_module", "runtime_product")
 
 def _module_impl(ctx):
     env = analysistest.begin(ctx)
@@ -21,7 +20,7 @@ def _module_impl(ctx):
     asserts.true(env, "launch/example/nested/robot.launch" in destinations)
     asserts.true(env, "assets/example/nested/model.bin" in destinations)
     asserts.true(env, "lib/libfixture_component.so" in destinations)
-    asserts.true(env, "bin/fixture_diagnose" in destinations)
+    asserts.true(env, "bin/example/fixture_diagnose" in destinations)
     asserts.true(env, len(info.libraries.to_list()) > 0)
     for path, category, expected in [
         ("../vendor/pkg/conf/vehicle/calibration.pb", "conf", "vehicle/calibration.pb"),
@@ -86,7 +85,7 @@ def runtime_analysis_tests(name):
             path = "fixtures/" + category + "/nested/" + filename,
             testonly = True,
         )
-    cyber_module(
+    runtime_module(
         name = "example",
         testonly = True,
         components = [":fixture_dependency", ":libfixture_component.so"],
@@ -101,16 +100,21 @@ def runtime_analysis_tests(name):
             ":directory_fixture": "conf/example/generated/",
         },
     )
+    runtime_module(
+        name = "another_example",
+        testonly = True,
+        executables = [":fixture_diagnose"],
+    )
     _module_test(name = "module_analysis_test", target_under_test = ":example")
     for case, destination, expected in [
-        ("reserved", "conf/cyber.pb.conf", "shared Cyber configuration is owned by runtime_layout"),
+        ("reserved", "conf/cyber.pb.conf", "shared Cyber configuration is owned by runtime_product"),
         ("traversal", "conf/traversal/../bad", "unsafe runtime destination"),
         ("foreign", "conf/other/bad", "cannot own"),
         ("foreign_asset", "assets/models/other/model.txt", "cannot own"),
         ("foreign_binary", "bin/other", "cannot own"),
         ("foreign_library", "lib/other.so", "cannot own"),
     ]:
-        cyber_module(
+        runtime_module(
             name = case,
             testonly = True,
             tags = ["manual"],
@@ -126,7 +130,7 @@ def runtime_analysis_tests(name):
         srcs = [],
         testonly = True,
     )
-    cyber_module(
+    runtime_module(
         name = "empty_component_module",
         testonly = True,
         tags = ["manual"],
@@ -137,7 +141,7 @@ def runtime_analysis_tests(name):
         target_under_test = ":empty_component_module",
         expected = "runtime component target produced no files",
     )
-    cyber_module(
+    runtime_module(
         name = "models_foreign_asset",
         module_name = "models",
         testonly = True,
@@ -149,7 +153,7 @@ def runtime_analysis_tests(name):
         target_under_test = ":models_foreign_asset",
         expected = "cannot own",
     )
-    cyber_runtime(
+    runtime_product(
         name = "duplicate_layout",
         testonly = True,
         tags = ["manual"],
@@ -163,7 +167,7 @@ def runtime_analysis_tests(name):
         target_under_test = ":duplicate_layout",
         expected = "duplicate runtime module name",
     )
-    cyber_runtime(
+    runtime_product(
         name = "product_override_layout",
         testonly = True,
         modules = [":example"],

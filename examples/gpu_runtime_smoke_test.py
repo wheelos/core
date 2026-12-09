@@ -118,8 +118,12 @@ class GpuRuntimeSmokeTest(unittest.TestCase):
         image = self.directory / "red.ppm"
         image.write_bytes(b"P6\n64 64\n255\n" + bytes((255, 0, 0)) * (64 * 64))
 
-        listener, listener_log = self.start("bin/gpu_inference_listener", "1")
-        talker, talker_log = self.start("bin/gpu_inference_talker", str(image), "5")
+        listener, listener_log = self.start(
+            "bin/gpu_examples/gpu_inference_listener", "1"
+        )
+        talker, talker_log = self.start(
+            "bin/gpu_examples/gpu_inference_talker", str(image), "5"
+        )
         self.assertEqual(
             talker.wait(timeout=40), 0, (talker_log.seek(0), talker_log.read())[1]
         )
@@ -131,8 +135,8 @@ class GpuRuntimeSmokeTest(unittest.TestCase):
         self.assertIn("Received 5 frames; inference errors=0", output)
 
     def test_gpu_talker_and_listener(self):
-        listener, listener_log = self.start("bin/gpu_listener")
-        talker, talker_log = self.start("bin/gpu_talker")
+        listener, listener_log = self.start("bin/gpu_examples/gpu_listener")
+        talker, talker_log = self.start("bin/gpu_examples/gpu_talker")
         self.wait_for(talker, talker_log, "GPU Talker initialized.")
         self.wait_for(listener, listener_log, "Received frame ")
         talker.send_signal(signal.SIGINT)

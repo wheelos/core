@@ -2,27 +2,34 @@
 
 WheelOS builds application runtimes with two Bazel declarations:
 
-- `cyber_module` describes one algorithm or application module.
-- `cyber_runtime` assembles Core plus selected modules into one runtime directory.
+- `runtime_module` describes one algorithm or application module.
+- `runtime_product` assembles Core plus selected modules into one runtime directory.
 
 Neither declaration starts a process.
 
-The `//:robot` and `//:core` targets use these declarations. Downstream
-repositories must migrate their module declarations to the same API.
-These are Cyber runtime build declarations, not commands users run. The
-`cyber_` names match the runtime and its native tools. Keep these names rather
-than introducing a second `core_` naming scheme: algorithm modules are not
-necessarily Core itself, and `core_module` and `core_runtime` are not exposed
-aliases.
+The `//:robot` and `//:core` targets use these declarations. Module
+repositories contribute their own files; product repositories choose modules,
+configuration, and versions. Neither declaration is a command users run.
 
-## `cyber_module`
+## Runtime principles
 
-Load `cyber_module` from `@wheelos_core//cyber:runtime.bzl`.
+- Source builds, archives, and installed products use the same layout: source
+  `bin/setup.bash`, then run `mainboard`, `cyber_launch`, and `cyber_*` tools.
+- Modules own their components, DAGs, Launch files, configuration, flags, and
+  assets; Core provides the runtime, shared tools, and resource-loading APIs.
+  A product selects modules and collects their shared dependencies once.
+- A shared Cyber runtime does not require one monolithic `.so`. The product
+  contains one selected shared Core library; each process has its own mapping.
+  Same-process components must share it rather than statically embedding Core.
+
+## `runtime_module`
+
+Load `runtime_module` from `@wheelos_core//runtime:runtime.bzl`.
 
 ```python
-load("@wheelos_core//cyber:runtime.bzl", "cyber_module")
+load("@wheelos_core//runtime:runtime.bzl", "runtime_module")
 
-cyber_module(
+runtime_module(
     name = "localization",
     components = [":liblocalization.so"],
     executables = [":localization_tool"],
@@ -37,7 +44,7 @@ cyber_module(
 | --- | --- |
 | `name` | Module name used for documentation and module namespace. |
 | `components` | Shared-library targets. Libraries are collected into runtime `lib/`. |
-| `executables` | Native or Python executable targets. Executables are collected into runtime `bin/`. |
+| `executables` | Native or Python executables collected under `bin/<module>/`. |
 | `confs` | Configuration files collected under runtime `conf/`. |
 | `dags` | DAG files collected under runtime `dag/`. |
 | `launches` | Launch files collected under runtime `launch/`. |
@@ -48,14 +55,14 @@ the module name, including for external labels; when no matching directory is
 present they use the basename. Use `files` for explicit runtime-relative
 destinations. Generated runtime paths must remain safe, relative, and unique.
 
-## `cyber_runtime`
+## `runtime_product`
 
-Load `cyber_runtime` from `@wheelos_core//cyber:runtime.bzl`.
+Load `runtime_product` from `@wheelos_core//runtime:runtime.bzl`.
 
 ```python
-load("@wheelos_core//cyber:runtime.bzl", "cyber_runtime")
+load("@wheelos_core//runtime:runtime.bzl", "runtime_product")
 
-cyber_runtime(
+runtime_product(
     name = "robot",
     modules = [
         "@localization//:localization",
@@ -70,6 +77,16 @@ cyber_runtime(
 | `name` | Runtime Bazel target and output directory name. |
 | `modules` | Module contributions to assemble. |
 | `files` | Optional product-owned label-to-destination mappings. |
+
+`files` replaces individual module files at exactly matching `conf/`, `dag/`,
+or `launch/` destinations. It does not merge configuration fields or override
+files inside directory inputs. Set `cyber_conf` to select Core's configuration.
+Core supplies the shared tools; modules do not package a separate Core runtime.
+
+Run a module executable as `"$WHEELOS_RUNTIME_ROOT/bin/localization/localization_tool"`.
+In a binary Launch module, set `<executable>bin/localization/localization_tool</executable>`;
+Cyber Launch resolves that path against the selected runtime, independently of
+the process working directory.
 
 The target produces a directory containing:
 
@@ -103,9 +120,13 @@ Bzlmod is the dependency authority for Core and algorithms:
 
 - application and algorithm repositories declare Core and shared library
   dependencies through `MODULE.bazel`,
-- the top-level application selects module versions,
+- the top-level application selects module versions and owns its lockfile,
 - Bazel builds one dependency graph for the runtime,
 - packaging does not download undeclared models or dependencies.
+
+Version selection alone does not establish ABI compatibility or eliminate
+statically embedded copies. Product integration must validate native library
+loading, including dynamically loaded plugins, in the target environment.
 
 Container-specific system libraries, such as TensorRT and CUDA, come from the
 development or release container. Repositories must not add ad hoc host package
@@ -138,7 +159,7 @@ directory or to the file containing the reference:
 
 1. `bin/setup.bash` selects the runtime by setting `WHEELOS_RUNTIME_ROOT`,
    `PATH`, `LD_LIBRARY_PATH`, and `PYTHONPATH`. A native executable can infer
-   the root from `/proc/self/exe` when it lives in `bin/` and the root has
+   the root from `/proc/self/exe` when it lives in `bin/` or `bin/<module>/` and the root has
    `conf/cyber.pb.conf`; `cyber_launch` requires the environment to be sourced.
 2. `cyber_launch start launch/robot/robot.launch` resolves and parses the
    Launch XML, groups library modules by process, and starts `mainboard` with
@@ -153,7 +174,8 @@ directory or to the file containing the reference:
    `flag_file_path` from the DAG. The flag file is passed to gflags; the
    component reads its configuration explicitly, for example by calling
    `GetProtoConfig(&config)` in `Init()`. Cyber's own default configuration
-   is `conf/cyber.pb.conf`.
+   is `conf/cyber.pb.conf`. gflags values are process-global, so components
+   sharing a process must not assume their flag settings are isolated.
 5. Application code resolves model, map or other asset keys through
    `apollo::cyber::common::ResourceManager::ResolveAssetPath`. The key is
    relative to `assets/`; the API returns a path, and the application or its

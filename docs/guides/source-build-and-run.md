@@ -26,10 +26,8 @@ The example launch starts the timer component. To debug a single DAG instead:
 mainboard -d dag/timer_component_example/timer.dag
 ```
 
-Each shell needs the selected runtime setup. A new development-container shell
-automatically sources `bazel-bin/robot/bin/setup.bash` if it already exists;
-the shell in which the first build just finished still needs the explicit
-`source` above. Ordinary Linux users source the setup themselves.
+Each shell explicitly sources the selected product's `bin/setup.bash`.
+Entering the development container does not select a runtime automatically.
 
 For the message-triggered common component, see the
 [common example](../../examples/common_component_example/README.md): it needs
@@ -55,8 +53,10 @@ Installation does not start processes. See
 delivery, and [runtime modules and applications](../reference/runtime-composition.md)
 for declarations and resource lookup.
 
-Python examples share packaged launchers under `bin/`. With the runtime active,
-run `example listener` and `example talker` in separate terminals.
+Python examples use the launcher under `bin/python_examples/`. With the runtime
+active, run `"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" listener` and
+`"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" talker` in separate
+terminals.
 
 See [common](../../examples/common_component_example/README.md) and
 [timer](../../examples/timer_component_example/README.md) for standalone runs.

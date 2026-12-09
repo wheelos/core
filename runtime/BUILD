@@ -1,7 +1,6 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
-load("//cyber:runtime.bzl", "cyber_runtime")
-load(":runtime.bzl", "runtime_archive")
+load(":runtime.bzl", "runtime_archive", "runtime_product")
 load(":runtime_test.bzl", "runtime_analysis_tests")
 
 package(default_visibility = ["//visibility:public"])
@@ -62,13 +61,16 @@ cc_binary(
     deps = [":fixture_dependency"],
 )
 
-cyber_runtime(
+runtime_product(
     name = "fixture_layout",
     testonly = True,
     cyber_conf = "tests/example.conf",
-    modules = [":example"],
+    modules = [
+        ":example",
+        ":another_example",
+    ],
     python_runtime = [],
-    tools = {},
+    tools = {"tests/diagnose.py": "bin/fixture_tool.py"},
 )
 
 runtime_archive(
@@ -80,7 +82,12 @@ runtime_archive(
 py_test(
     name = "runtime_library_test",
     srcs = ["runtime_library_test.py"],
-    data = [":fixture_layout"],
+    data = [
+        "tests/models/model.txt",
+        ":fixture_archive",
+        ":fixture_layout",
+        ":product_override_layout",
+    ],
 )
 
 py_test(

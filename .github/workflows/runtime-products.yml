@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       sensor_ref:
-        description: Sensor Kit revision exporting sensor_kit_deb and a cyber_module
+        description: Sensor Kit revision exporting sensor_kit_deb and a runtime_module
         required: true
       fast_ref:
         description: FAST-LIO2 revision exporting a native runtime and replay acceptance

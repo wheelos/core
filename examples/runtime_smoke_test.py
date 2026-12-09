@@ -128,18 +128,18 @@ class RuntimeSmokeTest(unittest.TestCase):
             self.fail("\n".join(failures))
 
     def test_pubsub(self):
-        listener, listener_log = self.start("bin/listener")
-        self.start("bin/talker")
+        listener, listener_log = self.start("bin/examples/listener")
+        self.start("bin/examples/talker")
         self.wait_for(listener, listener_log, "msgcontent->Hello, apollo!")
 
     def test_python_pubsub(self):
-        listener, log = self.start("bin/example", "listener")
-        self.start("bin/example", "talker")
+        listener, log = self.start("bin/python_examples/example", "listener")
+        self.start("bin/python_examples/example", "talker")
         self.wait_for(listener, log, "I am python talker.")
 
     def test_python_service(self):
-        self.start("bin/example", "service")
-        client, log = self.start("bin/example", "client")
+        self.start("bin/python_examples/example", "service")
+        client, log = self.start("bin/python_examples/example", "client")
         self.wait_for(client, log, "svr: Hello client!")
 
     def test_setup_supports_canonical_python_imports(self):
@@ -201,8 +201,8 @@ for module in ("cyber", "cyber_time", "cyber_timer", "parameter", "record"):
         launch, log = self.start(
             "bin/cyber_launch", "start", "launch/common_component_example/common.launch"
         )
-        self.start("bin/channel_prediction_writer")
-        self.start("bin/channel_test_writer")
+        self.start("bin/common_component_example/channel_prediction_writer")
+        self.start("bin/common_component_example/channel_test_writer")
         self.wait_for(launch, log, "Start common component Proc")
 
     def test_timer_launch(self):
@@ -213,9 +213,9 @@ for module in ("cyber", "cyber_time", "cyber_timer", "parameter", "record"):
 
     def test_record_paths_are_explicit(self):
         for executable, option in (
-            ("bin/record", "<output.record>"),
-            ("bin/record_play_example", "--record=<record>"),
-            ("bin/record_play_tool_example", "--source=<record>"),
+            ("bin/examples/record", "<output.record>"),
+            ("bin/record_play/record_play_example", "--record=<record>"),
+            ("bin/record_play/record_play_tool_example", "--source=<record>"),
         ):
             result = subprocess.run(
                 [str(RUNTIME / executable)],
@@ -229,10 +229,12 @@ for module in ("cyber", "cyber_time", "cyber_timer", "parameter", "record"):
             self.assertIn(option, result.stderr)
         self.assertEqual(list(self.directory.iterdir()), [])
         output = self.directory / "example.record"
+        env = self.env.copy()
+        env.pop("WHEELOS_RUNTIME_ROOT", None)
         result = subprocess.run(
-            [str(RUNTIME / "bin/record"), str(output)],
+            [str(RUNTIME / "bin/examples/record"), str(output)],
             cwd=self.directory,
-            env=self.env,
+            env=env,
             capture_output=True,
             text=True,
             timeout=15,

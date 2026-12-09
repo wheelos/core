@@ -1,6 +1,6 @@
-load("//cyber:runtime.bzl", "cyber_module")
+load("//runtime:runtime.bzl", "runtime_module")
 
-cyber_module(
+runtime_module(
     name = "example",
     testonly = True,
     visibility = ["//runtime:__pkg__"],

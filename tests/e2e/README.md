@@ -27,11 +27,10 @@ The candidate must contain exactly one `core/*.deb`, one `pycyber/*.whl`,
 The harness extracts the Debian package into a private user prefix, sources
 its `setup.bash`, and installs the exact wheel and its dependencies in a fresh
 venv. Dependency installation may use the network.
-The installed `setup.bash` must export `APOLLO_ROOT_DIR` pointing at the extracted
-installation prefix. The harness verifies this rather than supplying a missing
-software root, and places its mainboard DAG inside that prefix, as required by
-ResourceManager. Inherited software-root, configuration and asset overrides are
-removed; `/apollo` and checkout paths are not required.
+The installed `setup.bash` must export `WHEELOS_RUNTIME_ROOT` pointing at the
+extracted runtime. The harness verifies this rather than supplying a missing
+root, and places its mainboard DAG inside that runtime. Inherited runtime and
+legacy root variables are removed; `/apollo` and checkout paths are not required.
 When a `pycyber/pycyber-*.tar.gz` source deliverable is present, it must also be
 checksummed; it is independently installed in another fresh venv and all public
 modules are imported, with its installed version checked against the wheel.

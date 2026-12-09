@@ -1,6 +1,6 @@
-load("@wheelos_core//cyber:runtime.bzl", "cyber_runtime")
+load("@wheelos_core//runtime:runtime.bzl", "runtime_product")
 
-cyber_runtime(
+runtime_product(
     name = "combined_runtime",
     modules = [
         "@sensor_infra//:vanjeelidar",

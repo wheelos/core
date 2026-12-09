@@ -124,6 +124,65 @@ class RuntimeTest(unittest.TestCase):
             self.assertTrue((moved / directory).is_dir())
         self.assertFalse((moved / "bin/commands").exists())
 
+    def test_shared_library_collisions(self):
+        first = self.file("one/libshared.so", "same")
+        same = self.file("two/libshared.so", "same")
+        different = self.file("three/libshared.so", "different")
+        materializer.materialize({"libraries": [first, same]}, self.runtime)
+        self.assertEqual((self.runtime / "lib/libshared.so").read_text(), "same")
+        conflicting = self.directory / "conflicting"
+        with self.assertRaisesRegex(ValueError, "conflicting runtime contents"):
+            materializer.materialize({"libraries": [first, different]}, conflicting)
+        self.assertFalse(conflicting.exists())
+
+    def test_runfiles_share_product_library_after_relocation_and_archive(self):
+        library = self.file("libshared.so", "library")
+        extension = self.file("_cyber_wrapper.so", "extension")
+        unrelated = self.file("other/libshared.so", "other")
+        runfile = "share/module/runfiles/repo/libshared.so"
+        other_runfile = "bin/tool.runfiles/repo/libshared.so"
+        python_extension = "lib/python/repo/_cyber_wrapper.so"
+        extension_runfile = "bin/tool.runfiles/repo/_cyber_wrapper.so"
+        modes = self.directory / "modes.json"
+        materializer.materialize(
+            {
+                "files": [
+                    [library, runfile],
+                    [unrelated, other_runfile],
+                    [extension, python_extension],
+                    [extension, extension_runfile],
+                ],
+                "libraries": [library],
+            },
+            self.runtime,
+            modes,
+        )
+        moved = self.directory / "relocated runtime"
+        self.runtime.rename(moved)
+        shutil.rmtree(self.source)
+        self.assertTrue((moved / runfile).is_symlink())
+        self.assertFalse((moved / runfile).readlink().is_absolute())
+        self.assertEqual((moved / runfile).resolve(), moved / "lib/libshared.so")
+        self.assertFalse((moved / other_runfile).is_symlink())
+        self.assertEqual((moved / other_runfile).read_text(), "other")
+        self.assertTrue((moved / extension_runfile).is_symlink())
+        self.assertEqual(
+            (moved / extension_runfile).resolve(), moved / python_extension
+        )
+        archive = self.directory / "runtime.tar"
+        materializer.archive_tree(moved, archive, modes)
+        with tarfile.open(archive) as result:
+            self.assertTrue(result.getmember(runfile).issym())
+            self.assertFalse(result.getmember(runfile).linkname.startswith("/"))
+            self.assertTrue(result.getmember(extension_runfile).issym())
+
+    def test_python_extension_inside_runfiles_directory_is_not_self_linked(self):
+        extension = self.file("_extension.so", "extension")
+        destination = "lib/python/repo/runfiles/_extension.so"
+        materializer.materialize({"files": [[extension, destination]]}, self.runtime)
+        self.assertFalse((self.runtime / destination).is_symlink())
+        self.assertEqual((self.runtime / destination).read_text(), "extension")
+
     def test_missing_traversal_conflicts_and_reserved_files(self):
         first, second = self.file("one", "one"), self.file("two", "two")
         for manifest, exception in (

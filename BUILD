@@ -1,13 +1,12 @@
 load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@rules_pkg//:pkg.bzl", "pkg_deb", "pkg_tar")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_files", "strip_prefix")
-load("//cyber:runtime.bzl", "cyber_runtime")
-load("//runtime:runtime.bzl", "runtime_archive")
+load("//runtime:runtime.bzl", "runtime_archive", "runtime_product")
 load("//tools/sdk:cc_headers.bzl", "cc_sdk_headers")
 
 package(default_visibility = ["//:internal"])
 
-cyber_runtime(
+runtime_product(
     name = "robot",
     modules = [
         "//examples:native_examples",
@@ -60,7 +59,7 @@ pkg_deb(
     visibility = ["//visibility:public"],
 )
 
-cyber_runtime(
+runtime_product(
     name = "core",
     modules = [],
     visibility = ["//visibility:public"],

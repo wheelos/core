@@ -33,7 +33,6 @@ RUN case "${TARGETARCH}" in arm64) arch=arm64 ;; *) arch=x86_64 ;; esac && \
     "https://releases.bazel.build/${BAZEL_VERSION}/release/bazel-${BAZEL_VERSION}-linux-${arch}" \
     -o /usr/local/bin/bazel && chmod +x /usr/local/bin/bazel
 RUN PYTHONUSERBASE=/opt/python-userbase python3 -m pip install --user --no-cache-dir protobuf==7.36.2
-RUN printf '\n# Load the configured runtime when opening an interactive shell.\n_wheelos_setup="${WHEELOS_SETUP:-/workspace/bazel-bin/robot/bin/setup.bash}"\nif [ -f "$_wheelos_setup" ]; then\n  . "$_wheelos_setup"\nfi\nunset _wheelos_setup\n' >> /etc/bash.bashrc
 USER tester
 WORKDIR /workspace
 

@@ -2,11 +2,6 @@ load("@rules_cc//cc:defs.bzl", "cc_library")
 
 package(default_visibility = ["//:internal"])
 
-exports_files(
-    ["runtime.bzl"],
-    visibility = ["//visibility:public"],
-)
-
 cc_library(
     name = "cyber",
     implementation_deps = [":cyber_core"],
@@ -156,15 +151,6 @@ filegroup(
         "//cyber/tools/cyber_service",
     ],
     visibility = ["//visibility:public"],
-)
-
-filegroup(
-    name = "runtime_native_tools",
-    srcs = [
-        "//cyber/mainboard",
-        "//cyber/tools/cyber_monitor",
-        "//cyber/tools/cyber_recorder",
-    ],
 )
 
 filegroup(

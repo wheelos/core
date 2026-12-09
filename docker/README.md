@@ -79,6 +79,10 @@ and `output` directories are left intact and are not automatically migrated.
 Commands run as the invoking UID/GID with private IPC; the container briefly
 bootstraps that identity as root, then drops privileges.
 
+After building a runtime, explicitly source its `bin/setup.bash` in each
+shell, just as for an installed product. Entering a container does not select
+or start a runtime.
+
 For isolated E2E, pull the runtime image as well as the CPU test image:
 
 ```bash

@@ -130,3 +130,5 @@ done > "$artifacts/source-manifest.txt"
 cd "$artifacts"
 sha256sum core.deb sensor.deb schemas.pb runtime_replay_test.py \
   MODULE.bazel.lock source-manifest.txt > SHA256SUMS
+find fast combined \( -type f -o -type l \) -print0 |
+  sort -z | xargs -0 -r sha256sum >> SHA256SUMS

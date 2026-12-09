@@ -13,7 +13,7 @@ RuntimeModuleInfo = provider(
     },
 )
 
-RuntimeLayoutInfo = provider(
+RuntimeProductInfo = provider(
     doc = "One complete, relocatable runtime installation.",
     fields = {
         "root": "Materialized runtime tree artifact.",
@@ -49,9 +49,9 @@ def _owned(name, destination):
         "assets/models/" + name + "/",
     ]
     if not any([destination.startswith(prefix) for prefix in prefixes]):
-        fail("module %s cannot own %s; shared Cyber configuration is owned by runtime_layout" % (name, destination))
+        fail("module %s cannot own %s; shared Cyber configuration is owned by runtime_product" % (name, destination))
     if destination in ["conf/" + name + "/cyber.pb.conf"]:
-        fail("shared Cyber configuration is owned by runtime_layout")
+        fail("shared Cyber configuration is owned by runtime_product")
 
 def _mapped_files(mapping):
     entries = []
@@ -165,7 +165,7 @@ def _module_impl(ctx):
         executable = target[DefaultInfo].files_to_run.executable
         if not executable:
             fail("runtime executable target has no executable: " + str(target.label))
-        destination = "bin/" + executable.basename
+        destination = "bin/" + name + "/" + executable.basename
         entries.append((executable, destination))
         executables.append(destination)
         entries += _runfiles(target, destination + ".runfiles", ctx.workspace_name, ctx.file._empty_file)
@@ -231,6 +231,7 @@ def _layout_impl(ctx):
         if not executable and len(files) != 1:
             fail("core runtime tool requires one executable or file: " + str(target.label))
         entries.append((executable or files[0], destination))
+        executables.append(destination)
         entries += _runfiles(target, destination + ".runfiles", ctx.workspace_name, ctx.file._empty_file)
     python_imports = []
     for target in ctx.attr.python_runtime:
@@ -260,12 +261,12 @@ def _layout_impl(ctx):
         progress_message = "Assembling unified runtime %{label}",
     )
     return [
-        RuntimeLayoutInfo(root = root, modes = modes),
+        RuntimeProductInfo(root = root, modes = modes),
         DefaultInfo(files = depset([root]), runfiles = ctx.runfiles(files = [root])),
         OutputGroupInfo(manifest = depset([manifest])),
     ]
 
-runtime_layout = rule(
+runtime_product = rule(
     implementation = _layout_impl,
     attrs = {
         "modules": attr.label_list(providers = [RuntimeModuleInfo]),
@@ -290,7 +291,7 @@ runtime_layout = rule(
 )
 
 def _archive_impl(ctx):
-    info = ctx.attr.runtime[RuntimeLayoutInfo]
+    info = ctx.attr.runtime[RuntimeProductInfo]
     archive = ctx.actions.declare_file(ctx.label.name + ".tar")
     ctx.actions.run(
         executable = ctx.executable._materializer,
@@ -305,7 +306,7 @@ def _archive_impl(ctx):
 runtime_archive = rule(
     implementation = _archive_impl,
     attrs = {
-        "runtime": attr.label(mandatory = True, providers = [RuntimeLayoutInfo]),
+        "runtime": attr.label(mandatory = True, providers = [RuntimeProductInfo]),
         "_materializer": attr.label(
             default = Label("//runtime:materialize_runtime"),
             executable = True,

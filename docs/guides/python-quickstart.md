@@ -46,7 +46,7 @@ Inside the Core Ubuntu container, build and source the CPU example runtime:
 ```bash
 bazel build //examples:robot
 source bazel-bin/examples/robot/bin/setup.bash
-example time
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" time
 ```
 
 The repository includes examples under `examples/pycyber` for:
@@ -63,11 +63,11 @@ The repository includes examples under `examples/pycyber` for:
 ## Example commands (across container terminals)
 
 ```bash
-example listener
-example talker
-example service
-example client
-example parameter
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" listener
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" talker
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" service
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" client
+"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" parameter
 ```
 
 ## Repository references

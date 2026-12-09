@@ -43,8 +43,8 @@ incompatible in the default CPU build, so commands such as `bazel build
 Build and source the GPU product:
 
 ```bash
-bazel build --config=cuda //examples:gpu_robot
-source bazel-bin/examples/gpu_robot/bin/setup.bash
+bazel build --config=cuda //examples:gpu_runtime
+source bazel-bin/examples/gpu_runtime/bin/setup.bash
 ```
 
 ## Start the listener and talker
@@ -55,13 +55,13 @@ Use two container terminals (`bash docker/enter_container.sh`).
 **Terminal 1 — listener**
 
 ```bash
-gpu_listener
+"$WHEELOS_RUNTIME_ROOT/bin/gpu_examples/gpu_listener"
 ```
 
 **Terminal 2 — talker**
 
 ```bash
-gpu_talker
+"$WHEELOS_RUNTIME_ROOT/bin/gpu_examples/gpu_talker"
 ```
 
 The talker logs a publication message every 100 frames. The listener logs
@@ -126,10 +126,10 @@ Start the listener first, then publish 20 frames:
 
 ```bash
 # Terminal 1
-gpu_inference_listener 1
+"$WHEELOS_RUNTIME_ROOT/bin/gpu_examples/gpu_inference_listener" 1
 
 # Terminal 2
-gpu_inference_talker /tmp/red.ppm 20
+"$WHEELOS_RUNTIME_ROOT/bin/gpu_examples/gpu_inference_talker" /tmp/red.ppm 20
 ```
 
 The two processes must overlap during startup: the listener bootstraps its GPU

@@ -1,6 +1,6 @@
 # Timer component example
 
-This package exports a `cyber_module` contribution for the timer component.
+This package exports a `runtime_module` contribution for the timer component.
 
 Inside the Core container, build and source the standalone runtime, then start
 via `mainboard` or `cyber_launch`:
