@@ -303,6 +303,33 @@ TEST_F(FileTest, ResolveConfigPathFailsWhenRuntimeIsMissing) {
       "modules/canbus/conf/missing.pb.txt", &selected_path));
 }
 
+TEST_F(FileTest, ResolveConfigDirectoryUsesRuntimeAndRejectsEscapes) {
+  const fs::path root = GetTestPath("runtime");
+  const fs::path directory = root / "conf/hmi/modes";
+  const fs::path outside = GetTestPath("outside");
+  fs::create_directories(directory);
+  fs::create_directories(outside);
+  std::ofstream(directory / "mode.pb.txt") << "mode";
+  fs::create_directory_symlink(outside, root / "conf/hmi/escape");
+  setenv("WHEELOS_RUNTIME_ROOT", root.c_str(), 1);
+
+  std::string selected;
+  ASSERT_TRUE(
+      ResourceManager::ResolveConfigDirectory("conf/hmi/modes", &selected));
+  EXPECT_EQ(fs::canonical(directory).string(), selected);
+  EXPECT_TRUE(
+      ResourceManager::ResolveConfigDirectory(outside.string(), &selected));
+  EXPECT_FALSE(
+      ResourceManager::ResolveConfigDirectory("conf/hmi/../modes", &selected));
+  EXPECT_FALSE(
+      ResourceManager::ResolveConfigDirectory("conf/hmi/escape", &selected));
+  EXPECT_FALSE(
+      ResourceManager::ResolveConfigDirectory("conf/hmi/missing", &selected));
+  EXPECT_FALSE(ResourceManager::ResolveConfigDirectory(
+      "conf/hmi/modes/mode.pb.txt", &selected));
+  EXPECT_FALSE(ResourceManager::ResolveConfigPath("conf/hmi/modes", &selected));
+}
+
 TEST_F(FileTest, ResolveAssetPathUsesRuntimeAssets) {
   const fs::path asset_root = GetTestPath("installed/assets");
   const fs::path map_bundle = asset_root / "sites/map/borregas_ave";
@@ -418,9 +445,7 @@ TEST_F(FileTest, DirectoryModification) {
   EXPECT_TRUE(fs::is_directory(nested_dir));
 
   const auto conflicting_file = GetTestPath("conflicting_file");
-  {
-    std::ofstream ofs(conflicting_file);
-  }
+  { std::ofstream ofs(conflicting_file); }
   EXPECT_FALSE(CreateDirectory(conflicting_file.string()));
   EXPECT_FALSE(CreateDirectories(conflicting_file.string()));
 
@@ -529,12 +554,8 @@ TEST_F(FileTest, Enumeration) {
   const auto file1 = GetTestPath("file1.txt");
   const auto file2 = GetTestPath("file2.log");
   fs::create_directory(dir1);
-  {
-    std::ofstream ofs(file1);
-  }
-  {
-    std::ofstream ofs(file2);
-  }
+  { std::ofstream ofs(file1); }
+  { std::ofstream ofs(file2); }
 
   EXPECT_THAT(ListSubPaths(test_root_.string(), FileTypeFilter::All),
               UnorderedElementsAre(dir1, file1, file2));

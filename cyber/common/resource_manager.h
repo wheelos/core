@@ -26,6 +26,8 @@ class ResourceManager {
  public:
   static bool ResolveConfigPath(const std::string& default_path,
                                 std::string* selected_path);
+  static bool ResolveConfigDirectory(const std::string& default_path,
+                                     std::string* selected_path);
   static bool LoadConfigProto(const std::string& default_path,
                               google::protobuf::Message* message);
   static bool ResolveAssetPath(const std::string& asset_key,

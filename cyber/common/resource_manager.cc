@@ -71,11 +71,14 @@ bool IsReadableResource(const fs::path& path, std::error_code* ec) {
   return false;
 }
 
-bool IsReadableConfigFile(const fs::path& path, fs::path* canonical_path) {
+bool IsReadableConfig(const fs::path& path, bool directory,
+                      fs::path* canonical_path) {
   std::error_code ec;
   *canonical_path = fs::canonical(path, ec);
   return !ec && IsReadableResource(*canonical_path, &ec) &&
-         fs::is_regular_file(*canonical_path, ec) && !ec;
+         (directory ? fs::is_directory(*canonical_path, ec)
+                    : fs::is_regular_file(*canonical_path, ec)) &&
+         !ec;
 }
 
 fs::path SoftwareRoot() { return fs::path(WorkRoot()); }
@@ -114,10 +117,8 @@ bool ResolveAssetRoot(fs::path* asset_root) {
   return true;
 }
 
-}  // namespace
-
-bool ResourceManager::ResolveConfigPath(const std::string& default_path,
-                                        std::string* selected_path) {
+bool ResolveConfig(const std::string& default_path, bool directory,
+                   std::string* selected_path) {
   if (selected_path == nullptr) {
     AERROR << "Cannot resolve config path: output is null.";
     return false;
@@ -130,8 +131,9 @@ bool ResourceManager::ResolveConfigPath(const std::string& default_path,
   const fs::path input_path(default_path);
   if (input_path.is_absolute()) {
     fs::path resolved;
-    if (!IsReadableConfigFile(input_path, &resolved)) {
-      AERROR << "Explicit config is not a readable file: " << input_path;
+    if (!IsReadableConfig(input_path, directory, &resolved)) {
+      AERROR << "Explicit config is not a readable "
+             << (directory ? "directory: " : "file: ") << input_path;
       return false;
     }
     *selected_path = resolved.string();
@@ -168,15 +170,27 @@ bool ResourceManager::ResolveConfigPath(const std::string& default_path,
     }
   }
   fs::path resolved;
-  if (!IsReadableConfigFile(root / source_path, &resolved) ||
+  if (!IsReadableConfig(root / source_path, directory, &resolved) ||
       !IsAncestorOrSamePath(root, resolved)) {
-    AERROR << "Config is not a readable file within its root: "
-           << root / source_path;
+    AERROR << "Config is not a readable " << (directory ? "directory" : "file")
+           << " within its root: " << root / source_path;
     return false;
   }
   *selected_path = resolved.string();
   AINFO << "[CONFIG] " << source_path << ": " << *selected_path;
   return true;
+}
+
+}  // namespace
+
+bool ResourceManager::ResolveConfigPath(const std::string& default_path,
+                                        std::string* selected_path) {
+  return ResolveConfig(default_path, false, selected_path);
+}
+
+bool ResourceManager::ResolveConfigDirectory(const std::string& default_path,
+                                             std::string* selected_path) {
+  return ResolveConfig(default_path, true, selected_path);
 }
 
 bool ResourceManager::LoadConfigProto(const std::string& default_path,

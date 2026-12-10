@@ -179,7 +179,10 @@ directory or to the file containing the reference:
 5. Application code resolves model, map or other asset keys through
    `apollo::cyber::common::ResourceManager::ResolveAssetPath`. The key is
    relative to `assets/`; the API returns a path, and the application or its
-   library still performs the actual model or data load.
+   library still performs the actual model or data load. Use
+   `ResolveConfigPath` for a configuration file and `ResolveConfigDirectory`
+   for a configuration directory. Relative configuration paths are resolved
+   within the runtime root; explicit absolute paths are also supported.
 
 For example, a module named `localization` contributing
 `conf/localization.pb.txt`, `conf/localization.flags`, `dag/localization.dag`, and
