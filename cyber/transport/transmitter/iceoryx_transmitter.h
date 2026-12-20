@@ -166,7 +166,11 @@ class IceoryxTransmitter : public Transmitter<M> {
     wire_info.set_channel_id(this->attr_.channel_id());
     auto loan_result = publisher_.loan();
     if (loan_result.has_error()) {
-      this->RecordError(TransportError::kPoolExhausted);
+      const bool embedded_dead =
+          !IsExternalIceoryxRouDiConfigured() &&
+          g_iceoryx_roudi_child_pid > 0 && !IsEmbeddedIceoryxRouDiAlive();
+      this->RecordError(embedded_dead ? TransportError::kBackendDisconnected
+                                      : TransportError::kPoolExhausted);
       return false;
     }
     auto sample = std::move(loan_result).value();
@@ -201,7 +205,11 @@ class IceoryxTransmitter : public Transmitter<M> {
     }
     auto loan_result = publisher_.loan();
     if (loan_result.has_error()) {
-      this->RecordError(TransportError::kPoolExhausted);
+      const bool embedded_dead =
+          !IsExternalIceoryxRouDiConfigured() &&
+          g_iceoryx_roudi_child_pid > 0 && !IsEmbeddedIceoryxRouDiAlive();
+      this->RecordError(embedded_dead ? TransportError::kBackendDisconnected
+                                      : TransportError::kPoolExhausted);
       return false;
     }
     auto sample = std::move(loan_result).value();

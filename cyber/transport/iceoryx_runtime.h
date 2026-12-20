@@ -75,6 +75,15 @@ inline uint64_t IceoryxEnvUint64(const std::string& name,
   return parsed;
 }
 
+inline bool IsExternalIceoryxRouDiConfigured() {
+  return !IceoryxEnvFlagEnabled("CYBER_ICEORYX_START_ROUDI", true);
+}
+
+inline bool IsEmbeddedIceoryxRouDiAlive() {
+  return g_iceoryx_roudi_child_pid > 0 &&
+         ::kill(g_iceoryx_roudi_child_pid, 0) == 0;
+}
+
 inline void EnsureIceoryxRouDiDaemon() {
   if (g_iceoryx_roudi != nullptr) {
     return;
@@ -184,6 +193,9 @@ inline void EnsureIceoryxRouDiDaemon() {
   (void)::write(ready_pipe[1], &ready_byte, 1);
   ::close(ready_pipe[1]);
 
+  // Embedded RouDi is for local dev/tests only; do not delete RouDi while the
+  // parent's PoshRuntime singleton is still registered (RouDi teardown sends
+  // SIGTERM to live clients). Production uses an external supervisor daemon.
   while (true) {
     ::pause();
   }

@@ -26,6 +26,7 @@
 #include "cyber/common/util.h"
 #include "cyber/init.h"
 #include "cyber/proto/unit_test.pb.h"
+#include "cyber/transport/message/pod_message.h"
 #include "cyber/transport/qos/qos_profile_conf.h"
 #include "cyber/transport/receiver/hybrid_receiver.h"
 #include "cyber/transport/transmitter/hybrid_transmitter.h"
@@ -802,6 +803,34 @@ TEST_F(HybridTransceiverTest,
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   std::lock_guard<std::mutex> lock(mtx);
   EXPECT_EQ(msgs.size(), 0);
+}
+
+TEST_F(HybridTransceiverTest, DiffProcIceoryxRoutesPodToIceoryxAndProtoToShm) {
+  EXPECT_EQ(ResolveHybridTransmitterDiffProcMode<PodMessage>(
+                OptionalMode::ICEORYX),
+            OptionalMode::ICEORYX);
+  EXPECT_EQ(
+      ResolveHybridReceiverDiffProcMode<PodMessage>(OptionalMode::ICEORYX),
+      OptionalMode::ICEORYX);
+
+  EXPECT_EQ(ResolveHybridTransmitterDiffProcMode<proto::UnitTest>(
+                OptionalMode::ICEORYX),
+            OptionalMode::SHM);
+  EXPECT_EQ(ResolveHybridReceiverDiffProcMode<proto::UnitTest>(
+                OptionalMode::ICEORYX),
+            OptionalMode::SHM);
+
+  EXPECT_EQ(
+      ResolveHybridTransmitterDiffProcMode<proto::UnitTest>(OptionalMode::RTPS),
+      OptionalMode::RTPS);
+  EXPECT_EQ(
+      ResolveHybridReceiverDiffProcMode<proto::UnitTest>(OptionalMode::RTPS),
+      OptionalMode::RTPS);
+  EXPECT_EQ(
+      ResolveHybridTransmitterDiffProcMode<PodMessage>(OptionalMode::SHM),
+      OptionalMode::SHM);
+  EXPECT_EQ(ResolveHybridReceiverDiffProcMode<PodMessage>(OptionalMode::SHM),
+            OptionalMode::SHM);
 }
 
 }  // namespace transport

@@ -1156,9 +1156,13 @@ uint32_t MaxConcurrentSubscribers(const BenchmarkOptions& options) {
 }
 
 uint32_t BenchmarkRouDiInFlightMargin(const BenchmarkOptions& options) {
-  return std::max<uint32_t>(
+  const uint32_t base = std::max<uint32_t>(
       8, MaxConcurrentPublishers(options) + MaxConcurrentSubscribers(options) +
              2);
+  // Unthrottled flood saturates a 9-chunk pool (24k+ msg/s @ 1 MiB); give it
+  // extra headroom while keeping the default margin unchanged for lifecycle tests.
+  return options.run_flood_mode_comparison ? std::max<uint32_t>(64, base)
+                                           : base;
 }
 
 uint32_t BenchmarkRouDiChunkCount(const BenchmarkOptions& options) {
@@ -1651,6 +1655,9 @@ void PrintUsage() {
       << "  --iceoryx_restart_regression=true|false\n"
       << "  --run_shm_zero_copy_probe=true|false\n"
       << "  --run_comparison_bandwidth_search=true|false\n"
+      << "  --run_payload_sweep_comparison=true|false\n"
+      << "  --run_flood_mode_comparison=true|false\n"
+      << "  --run_fanout_scaling_comparison=true|false\n"
       << "  --comparison_message_type=both|protobuf|pod\n"
       << "  --max_loss_rate=<0.0..1.0>\n"
       << "  --min_achieved_rate_ratio=<0.0..1.0>\n"
@@ -2614,6 +2621,14 @@ class BenchmarkSuiteRunner {
   }
 
   BenchmarkCaseResult RunSingleCase(const BenchmarkCaseConfig& config) {
+    std::cerr << "[benchmark] case=" << (results_.size() + 1)
+              << " scenario=" << ToString(config.scenario)
+              << " coverage=" << ToString(config.coverage)
+              << " msg=" << ToString(config.message_type)
+              << " payload=" << config.payload_bytes
+              << " freq=" << config.frequency_hz
+              << " pubs=" << config.publishers
+              << " subs=" << config.subscribers << std::endl;
     if (config.publishers > 1 && config.subscribers > 1) {
       BenchmarkCaseResult result;
       result.config = config;
@@ -4024,6 +4039,26 @@ class BenchmarkSuiteRunner {
     out << "  \"host_ip\": \"" << JsonEscape(common::GlobalData::Instance()->HostIp())
         << "\",\n";
     out << "  \"result_count\": " << results_.size() << ",\n";
+    auto read_sysctl = [](const char* path) -> std::string {
+      std::ifstream in(path);
+      std::string value;
+      if (in.is_open() && std::getline(in, value)) {
+        return value;
+      }
+      return "unknown";
+    };
+#ifdef NDEBUG
+    constexpr const char* kBuildConfig = "opt";
+#else
+    constexpr const char* kBuildConfig = "fastbuild_or_dbg";
+#endif
+    out << "  \"environment\": {\n";
+    out << "    \"build_config\": \"" << kBuildConfig << "\",\n";
+    out << "    \"rmem_max\": \""
+        << JsonEscape(read_sysctl("/proc/sys/net/core/rmem_max")) << "\",\n";
+    out << "    \"wmem_max\": \""
+        << JsonEscape(read_sysctl("/proc/sys/net/core/wmem_max")) << "\"\n";
+    out << "  },\n";
     out << "  \"iceoryx_roudi\": {\n";
     out << "    \"started\": "
         << (benchmark_roudi_ != nullptr && benchmark_roudi_->started()
@@ -4073,6 +4108,10 @@ class BenchmarkSuiteRunner {
           << "\",\n";
       out << "      \"coverage\": \"" << JsonEscape(ToString(result.config.coverage))
           << "\",\n";
+      out << "      \"simulated_inter_host\": "
+          << (result.config.coverage == CoverageMode::kInterHost ? "true"
+                                                                 : "false")
+          << ",\n";
       out << "      \"message_type\": \""
           << JsonEscape(ToString(result.config.message_type)) << "\",\n";
       out << "      \"topology\": \"" << JsonEscape(ToString(result.config.topology))

@@ -126,7 +126,10 @@ bool PlayTaskProducer::ReadRecordInfo() {
 
       auto& proto_desc = record_reader->GetProtoDesc(channel_name);
       msg_proto_descs_[channel_name] = proto_desc;
-      pb_factory->RegisterMessage(proto_desc);
+      if (msg_type != transport::PodMessage::TypeName() &&
+          !transport::IsPodSchemaDescriptor(proto_desc)) {
+        pb_factory->RegisterMessage(proto_desc);
+      }
     }
 
     auto& header = record_reader->GetHeader();
@@ -211,6 +214,18 @@ bool PlayTaskProducer::CreateWriters() {
       if (proto_desc_search != msg_proto_descs_.end()) {
         attr.set_proto_desc(proto_desc_search->second);
       }
+      if (msg_type == transport::PodMessage::TypeName() ||
+          (proto_desc_search != msg_proto_descs_.end() &&
+           transport::IsPodSchemaDescriptor(proto_desc_search->second))) {
+        auto pod_writer = node_->CreateWriter<transport::PodMessage>(attr);
+        if (pod_writer == nullptr) {
+          AERROR << "create pod writer failed. channel name: " << channel_name
+                 << ", message type: " << msg_type;
+          return false;
+        }
+        pod_writers_[channel_name] = pod_writer;
+        continue;
+      }
       auto writer = node_->CreateWriter<message::RawMessage>(attr);
       if (writer == nullptr) {
         AERROR << "create writer failed. channel name: " << channel_name
@@ -258,6 +273,20 @@ void PlayTaskProducer::ThreadFunc() {
       for (; itr != itr_end && !is_stopped_.load(); ++itr) {
         if (task_buffer_->Size() > preload_size) {
           break;
+        }
+
+        auto pod_search = pod_writers_.find(itr->channel_name);
+        if (pod_search != pod_writers_.end()) {
+          auto pod_msg = std::make_shared<transport::PodMessage>();
+          if (!pod_msg->ParseFromString(itr->content)) {
+            AERROR << "parse PodMessage failed on channel: "
+                   << itr->channel_name;
+            continue;
+          }
+          auto task = std::make_shared<PlayTask>(
+              pod_msg, pod_search->second, itr->time, itr->time + plus_time_ns);
+          task_buffer_->Push(task);
+          continue;
         }
 
         auto search = writers_.find(itr->channel_name);

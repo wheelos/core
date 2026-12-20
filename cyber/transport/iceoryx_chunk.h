@@ -38,13 +38,22 @@ constexpr std::size_t kIceoryxChunkPayloadCapacity =
     (8u * 1024u * 1024u) - 256u;
 
 struct alignas(8) IceoryxByteChunk {
-  uint32_t payload_size = 0;
-  uint32_t has_message_info = 0;
-  uint64_t channel_id = 0;
-  uint64_t seq_num = 0;
-  char sender_id[ID_SIZE] = {};
-  char spare_id[ID_SIZE] = {};
-  std::array<uint8_t, kIceoryxChunkPayloadCapacity> payload{};
+  uint32_t payload_size;
+  uint32_t has_message_info;
+  uint64_t channel_id;
+  uint64_t seq_num;
+  char sender_id[ID_SIZE];
+  char spare_id[ID_SIZE];
+  std::array<uint8_t, kIceoryxChunkPayloadCapacity> payload;
+
+  // Avoid zero-filling the entire 8 MiB payload on every Iceoryx loan().
+  IceoryxByteChunk() noexcept
+      : payload_size(0),
+        has_message_info(0),
+        channel_id(0),
+        seq_num(0),
+        sender_id{},
+        spare_id{} {}
 };
 
 static_assert(std::is_trivially_copyable<IceoryxByteChunk>::value,

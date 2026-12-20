@@ -34,11 +34,9 @@
 
 ### 2.4 依赖
 
-- 按要求在 `MODULE.bazel` 引入：
-  - `bazel_dep(name = "liburing", version = "2.14.bcr.1")`
-- `.bazelrc` 增加官方 BCR registry：
-  - `build --registry=https://bcr.bazel.build`
-  以确保 `liburing@2.14.bcr.1` 可解析。
+- 按要求在 `MODULE.bazel` 引入（当前版本 `2.15`，迁移初期为 `2.14.bcr.1`）：
+  - `bazel_dep(name = "liburing", version = "2.15")`
+- `.bazelrc` 增加官方 BCR registry，以确保 `liburing` 可解析。
 - 当前 `liburing` 主要仍用于 reader 与 `record_perf_reader` 基准；writer 已回退到更简洁的 chunk 级 `pwritev` 控制面。
 
 ## 3. 性能测试设计

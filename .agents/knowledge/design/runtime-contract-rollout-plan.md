@@ -84,8 +84,7 @@ Ubuntu 22.04 容器验证，正式发布 tag/确定提交验收仍待完成。
 
 先前 `MODULE.bazel` 为 `1.0.5`、根 `BUILD` 的 deb 为 `1.0.4`，
 `scripts/release/release_scripts_test.py` 也使用 `1.0.4` 的包名；
-现已对齐为 `1.0.5`，并新增
-`scripts/release/check_release_version.py` 校验 module、Debian、release
+现已对齐并统一由 `scripts/release/check_release_version.py`（当前版本为 `1.0.6`）校验 module、Debian、release
 tag、实际 deb 元数据及有 tag 发布时 wheel/sdist 文件名与内嵌版本。
 先以 `MODULE.bazel` 为已使用的版本输入建立只读检查；不要在同一提交
 同时增加另一份可人工编辑的版本源。检查应验证 release tag、deb、

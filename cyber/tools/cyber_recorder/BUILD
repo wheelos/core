@@ -118,6 +118,7 @@ cc_library(
         "//cyber",
         "//cyber/common:log",
         "//cyber/proto:record_cc_proto",
+        "//cyber/transport/message:pod_message",
         "@fastdds",
     ],
 )

@@ -21,6 +21,7 @@ evidence; keep task procedures in `../skills/` and temporary work in `../notes/`
 - [Runtime metrics usage](design/runtime-metrics-usage.md)
 - [Runtime metrics performance](design/runtime-metrics-performance.md)
 - [Offline vendor validation report](reports/offline-vendor-validation.md)
+- [Communication benchmark v1.0 report](reports/communication-benchmark-v1.md)
 
 ## Roadmaps and public contracts
 

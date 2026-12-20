@@ -31,7 +31,25 @@ PlayTask::PlayTask(const MessagePtr& msg, const WriterPtr& writer,
       msg_real_time_ns_(msg_real_time_ns),
       msg_play_time_ns_(msg_play_time_ns) {}
 
+PlayTask::PlayTask(const PodMessagePtr& pod_msg, const PodWriterPtr& pod_writer,
+                   uint64_t msg_real_time_ns, uint64_t msg_play_time_ns)
+    : pod_msg_(pod_msg),
+      pod_writer_(pod_writer),
+      msg_real_time_ns_(msg_real_time_ns),
+      msg_play_time_ns_(msg_play_time_ns) {}
+
 void PlayTask::Play() {
+  if (pod_writer_ != nullptr) {
+    if (!pod_writer_->Write(pod_msg_)) {
+      AERROR << "write pod message failed, played num: "
+             << played_msg_num_.load() << ", real time: " << msg_real_time_ns_
+             << ", play time: " << msg_play_time_ns_;
+      return;
+    }
+    played_msg_num_.fetch_add(1);
+    return;
+  }
+
   if (writer_ == nullptr) {
     AERROR << "writer is nullptr, can't write message.";
     return;

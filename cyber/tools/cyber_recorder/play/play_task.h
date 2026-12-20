@@ -23,6 +23,7 @@
 
 #include "cyber/message/raw_message.h"
 #include "cyber/node/writer.h"
+#include "cyber/transport/message/pod_message.h"
 
 namespace apollo {
 namespace cyber {
@@ -32,8 +33,12 @@ class PlayTask {
  public:
   using MessagePtr = std::shared_ptr<message::RawMessage>;
   using WriterPtr = std::shared_ptr<Writer<message::RawMessage>>;
+  using PodMessagePtr = std::shared_ptr<transport::PodMessage>;
+  using PodWriterPtr = std::shared_ptr<Writer<transport::PodMessage>>;
 
   PlayTask(const MessagePtr& msg, const WriterPtr& writer,
+           uint64_t msg_real_time_ns, uint64_t msg_play_time_ns);
+  PlayTask(const PodMessagePtr& pod_msg, const PodWriterPtr& pod_writer,
            uint64_t msg_real_time_ns, uint64_t msg_play_time_ns);
   virtual ~PlayTask() {}
 
@@ -46,6 +51,8 @@ class PlayTask {
  private:
   MessagePtr msg_;
   WriterPtr writer_;
+  PodMessagePtr pod_msg_;
+  PodWriterPtr pod_writer_;
   uint64_t msg_real_time_ns_;
   uint64_t msg_play_time_ns_;
 

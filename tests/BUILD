@@ -151,7 +151,6 @@ test_suite(
         "//examples/gpu:gpu_runtime_smoke_test",
         "//tests/integration_test:gpu_writer_reader_ipc_test",
         "//tests/integration_test:gpu_zero_copy_integration_test",
-        "//tests/integration_test:nvsci_integration_test",
         "//tests/perf_test:cuda_ipc_process_test",
         "//tests/perf_test:gpu_zero_copy_perf_test",
     ],

@@ -37,7 +37,7 @@ class IceoryxRouDiLifecycleTest(unittest.TestCase):
             os.environ.get("TEST_UNDECLARED_OUTPUTS_DIR", os.getcwd())
         )
         result_path = output_dir / "iceoryx_roudi_lifecycle.json"
-        suite = _runfile("tests/perf_test/cyber_rt_benchmark_suite")
+        suite = _runfile("tests/perf_test/benchmark_monitor")
         env = {
             **os.environ,
             "WHEELOS_RUNTIME_ROOT": str(

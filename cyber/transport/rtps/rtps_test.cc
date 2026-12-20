@@ -254,6 +254,62 @@ TEST(UnderlayMessageTest, underlay_message_test) {
   EXPECT_EQ("", message4.datatype());
 }
 
+TEST(ParticipantDiscoveryTest, InvalidPeersAndMulticastCreateParticipant) {
+  struct EnvGuard {
+    const char* name;
+    std::string old_value;
+    bool had_old = false;
+    EnvGuard(const char* n, const char* v) : name(n) {
+      if (const char* cur = ::getenv(n)) {
+        old_value = cur;
+        had_old = true;
+      }
+      if (v != nullptr) {
+        ::setenv(n, v, 1);
+      } else {
+        ::unsetenv(n);
+      }
+    }
+    ~EnvGuard() {
+      if (had_old) {
+        ::setenv(name, old_value.c_str(), 1);
+      } else {
+        ::unsetenv(name);
+      }
+    }
+  };
+
+  {
+    EnvGuard peers("CYBER_RTPS_PEERS", " 127.0.0.1 , not_an_ip , , 127.0.0.1 ");
+    EnvGuard mcast("CYBER_RTPS_MULTICAST", nullptr);
+    Participant participant("invalid_peers_test", 11512);
+    EXPECT_NE(participant.fastrtps_participant(), nullptr);
+  }
+  {
+    EnvGuard mcast("CYBER_RTPS_MULTICAST", "1");
+    EnvGuard buf("CYBER_RTPS_SOCKET_BUFFER_BYTES", "1048576");
+    Participant participant("multicast_test", 11512);
+    EXPECT_NE(participant.fastrtps_participant(), nullptr);
+  }
+  {
+    AttributesFiller filler;
+    QosProfile qos;
+    eprosima::fastrtps::PublisherAttributes attrs;
+    {
+      EnvGuard async("CYBER_RTPS_ASYNC_PUBLISH", nullptr);
+      ASSERT_TRUE(filler.FillInPubAttr("sync_ch", qos, &attrs));
+      EXPECT_EQ(attrs.qos.m_publishMode.kind,
+                eprosima::fastrtps::SYNCHRONOUS_PUBLISH_MODE);
+    }
+    {
+      EnvGuard async("CYBER_RTPS_ASYNC_PUBLISH", "1");
+      ASSERT_TRUE(filler.FillInPubAttr("async_ch", qos, &attrs));
+      EXPECT_EQ(attrs.qos.m_publishMode.kind,
+                eprosima::fastrtps::ASYNCHRONOUS_PUBLISH_MODE);
+    }
+  }
+}
+
 }  // namespace transport
 }  // namespace cyber
 }  // namespace apollo

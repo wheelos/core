@@ -277,17 +277,17 @@ TEST(GpuZeroCopyPerfTest, SustainedRingBufferThroughput) {
 
   ASSERT_EQ(cudaStreamSynchronize(context.producer_stream), cudaSuccess);
   ASSERT_EQ(cudaStreamSynchronize(context.consumer_stream), cudaSuccess);
-  ASSERT_EQ(cudaFree(verification), cudaSuccess);
   const double elapsed_seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
+  ASSERT_EQ(cudaFree(verification), cudaSuccess);
   ASSERT_GT(elapsed_seconds, 0.0);
 
   const double frames_per_second = kFrames / elapsed_seconds;
   const double gbps = (static_cast<double>(kFrames) * kPayloadBytes * 8.0) /
                       elapsed_seconds / 1.0e9;
   std::cout << std::fixed << std::setprecision(2)
-            << "\nIn-process full-payload GPU consumer throughput: "
+            << "\nIn-process D2D payload GPU consumer throughput: "
             << frames_per_second << " FPS, " << gbps << " Gb/s, "
             << elapsed_seconds << " s\n";
   EXPECT_EQ(context.pool->GetSlotState(0), SlotState::FREE);

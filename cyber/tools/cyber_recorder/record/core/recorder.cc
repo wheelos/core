@@ -18,8 +18,9 @@
 
 #include <stdexcept>
 
+#include "cyber/common/log.h"
 #include "cyber/record/header_builder.h"
-#include "cyber/task/task.h"
+#include "cyber/transport/message/pod_message.h"
 
 namespace apollo {
 namespace cyber {
@@ -162,20 +163,19 @@ void Recorder::TopologyCallback(const ChangeMsg& change_message) {
   }
   auto completion = std::shared_ptr<void>(
       nullptr, [self](void*) { self->CompleteTopologyTask(); });
-  std::future<void> task;
   try {
-    task = cyber::Async([self, role_attr, completion]() {
+    // Run writer discovery/reader creation off the 2 MiB croutine stack because
+    // initializing transports such as Iceoryx PoshRuntime performs blocking
+    // IPC and can exceed coroutine stack limits.
+    std::thread([self, role_attr, completion]() {
       self->FindNewChannel(role_attr);
-    });
+    }).detach();
   } catch (const std::exception& e) {
-    AERROR << "Failed to enqueue recorder topology task: " << e.what();
+    AERROR << "Failed to spawn recorder topology thread: " << e.what();
     return;
   } catch (...) {
-    AERROR << "Failed to enqueue recorder topology task.";
+    AERROR << "Failed to spawn recorder topology thread.";
     return;
-  }
-  if (!task.valid()) {
-    AERROR << "Failed to enqueue recorder topology task.";
   }
 }
 
@@ -196,9 +196,17 @@ void Recorder::FindNewChannel(const RoleAttributes& role_attr) {
     AWARN << "Change message not has a message type or has an empty one.";
     return;
   }
-  if (!role_attr.has_proto_desc() || role_attr.proto_desc().empty()) {
-    AWARN << "Change message not has a proto desc or has an empty one.";
-    return;
+  const bool is_pod =
+      role_attr.message_type() == transport::PodMessage::TypeName() ||
+      transport::IsPodSchemaDescriptor(role_attr.proto_desc());
+  std::string proto_desc = role_attr.proto_desc();
+  if (proto_desc.empty()) {
+    if (is_pod) {
+      proto_desc = transport::PodSchemaDescriptor();
+    } else {
+      AWARN << "Change message not has a proto desc or has an empty one.";
+      return;
+    }
   }
   const TopicMetadata metadata = {role_attr.channel_name(),
                                   role_attr.message_type()};
@@ -213,7 +221,7 @@ void Recorder::FindNewChannel(const RoleAttributes& role_attr) {
   {
     std::lock_guard<std::mutex> lock(channel_reader_mutex_);
     channel_metadata_map_[role_attr.channel_name()] = {
-        role_attr.message_type(), role_attr.proto_desc()};
+        role_attr.message_type(), proto_desc};
   }
 
   if (!subscription_decision.should_subscribe) {
@@ -261,11 +269,39 @@ bool Recorder::FreeReadersImpl() {
 
 bool Recorder::EnsureSubscriptionReader(const std::string& channel_name,
                                         const std::string& message_type) {
-  (void)message_type;
   try {
     std::weak_ptr<Recorder> weak_this = shared_from_this();
+    const bool is_pod = message_type == transport::PodMessage::TypeName();
     return subscription_set_.EnsureSubscribed(
-        channel_name, [this, weak_this, channel_name]() {
+        channel_name, [this, weak_this, channel_name, is_pod]()
+                          -> std::shared_ptr<ReaderBase> {
+          ReaderConfig config;
+          config.channel_name = channel_name;
+          config.pending_queue_size =
+              gflags::Int32FromEnv("CYBER_PENDING_QUEUE_SIZE", 50);
+          if (is_pod) {
+            auto callback =
+                [weak_this, channel_name](
+                    const std::shared_ptr<transport::PodMessage>& pod_message) {
+                  auto share_this = weak_this.lock();
+                  if (!share_this || pod_message == nullptr) {
+                    return;
+                  }
+                  auto raw_message = std::make_shared<RawMessage>();
+                  if (!pod_message->SerializeToString(&raw_message->message)) {
+                    AERROR << "Failed to serialize PodMessage on channel: "
+                           << channel_name;
+                    return;
+                  }
+                  share_this->ReaderCallback(raw_message, channel_name);
+                };
+            auto reader =
+                node_->CreateReader<transport::PodMessage>(config, callback);
+            if (reader == nullptr) {
+              AERROR << "Create PodMessage reader failed.";
+            }
+            return reader;
+          }
           auto callback = [weak_this, channel_name](
                               const std::shared_ptr<RawMessage>& raw_message) {
             auto share_this = weak_this.lock();
@@ -274,10 +310,6 @@ bool Recorder::EnsureSubscriptionReader(const std::string& channel_name,
             }
             share_this->ReaderCallback(raw_message, channel_name);
           };
-          ReaderConfig config;
-          config.channel_name = channel_name;
-          config.pending_queue_size =
-              gflags::Int32FromEnv("CYBER_PENDING_QUEUE_SIZE", 50);
           auto reader = node_->CreateReader<RawMessage>(config, callback);
           if (reader == nullptr) {
             AERROR << "Create reader failed.";

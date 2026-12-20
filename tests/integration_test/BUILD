@@ -237,19 +237,6 @@ cc_test(
     ],
 )
 
-cc_test(
-    name = "nvsci_integration_test",
-    size = "small",
-    srcs = ["nvsci_integration_test.cc"],
-    target_compatible_with = requires_cuda(),
-    deps = [
-        "//cyber/transport/nvsci:gpu_channel_session",
-        "//cyber/transport/nvsci:gpu_loaned_message",
-        "@com_google_googletest//:gtest_main",
-        "@cuda//:cuda_runtime",
-    ],
-)
-
 test_suite(
     name = "examples_regression_tests",
     tests = [

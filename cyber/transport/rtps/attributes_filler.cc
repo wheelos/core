@@ -16,7 +16,9 @@
 
 #include "cyber/transport/rtps/attributes_filler.h"
 
+#include <cstdlib>
 #include <limits>
+#include <string>
 
 #include "cyber/common/log.h"
 #include "cyber/transport/qos/qos_profile_conf.h"
@@ -107,8 +109,14 @@ bool AttributesFiller::FillInPubAttr(
     pub_attr->times.heartbeatPeriod.fraction(fraction);
   }
 
+  const char* async_pub = ::getenv("CYBER_RTPS_ASYNC_PUBLISH");
+  const bool use_async =
+      async_pub != nullptr && *async_pub != '\0' &&
+      std::string(async_pub) != "0" && std::string(async_pub) != "false" &&
+      std::string(async_pub) != "FALSE";
   pub_attr->qos.m_publishMode.kind =
-      eprosima::fastrtps::SYNCHRONOUS_PUBLISH_MODE;
+      use_async ? eprosima::fastrtps::ASYNCHRONOUS_PUBLISH_MODE
+                : eprosima::fastrtps::SYNCHRONOUS_PUBLISH_MODE;
   pub_attr->historyMemoryPolicy =
       eprosima::fastrtps::rtps::DYNAMIC_RESERVE_MEMORY_MODE;
   pub_attr->topic.resourceLimitsQos.max_samples = 10000;

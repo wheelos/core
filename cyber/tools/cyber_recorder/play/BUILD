@@ -15,6 +15,7 @@ cc_library(
         "//cyber/common:log",
         "//cyber/message:raw_message",
         "//cyber/node:writer",
+        "//cyber/transport/message:pod_message",
     ],
 )
 
@@ -53,6 +54,7 @@ cc_library(
         "//cyber/node:writer",
         "//cyber/record:record_reader",
         "//cyber/record:record_viewer",
+        "//cyber/transport/message:pod_message",
     ],
 )
 

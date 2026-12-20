@@ -75,9 +75,10 @@ inline void NormalizeHybridReceiverCommunicationMode(
 
 template <typename M>
 inline OptionalMode ResolveHybridReceiverDiffProcMode(OptionalMode mode) {
-  // Keep hybrid diff-proc zero-copy on the explicit Pod contract only.
+  // Keep hybrid diff-proc zero-copy on the explicit Pod contract only;
+  // route non-Pod types over SHM for same-host cross-process delivery.
   if (mode == OptionalMode::ICEORYX && !std::is_same<M, PodMessage>::value) {
-    return OptionalMode::RTPS;
+    return OptionalMode::SHM;
   }
   return mode;
 }

@@ -20,7 +20,12 @@
 #include <sys/file.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <limits>
+#include <vector>
 
 #include "fastrtps/rtps/resources/ResourceEvent.h"
 
@@ -54,6 +59,73 @@ class ScopedFd {
  private:
   int fd_;
 };
+
+bool EnvFlagEnabled(const char* name) {
+  const char* val = ::getenv(name);
+  if (val == nullptr || *val == '\0') {
+    return false;
+  }
+  const std::string s(val);
+  return s != "0" && s != "false" && s != "FALSE";
+}
+
+uint32_t EnvUint32(const char* name, uint32_t fallback) {
+  const char* val = ::getenv(name);
+  if (val == nullptr || *val == '\0') {
+    return fallback;
+  }
+  errno = 0;
+  char* end = nullptr;
+  const unsigned long parsed = std::strtoul(val, &end, 10);
+  if (errno != 0 || end == val || *end != '\0' ||
+      parsed > std::numeric_limits<uint32_t>::max()) {
+    AWARN << "invalid " << name << "=" << val << ", using " << fallback;
+    return fallback;
+  }
+  return static_cast<uint32_t>(parsed);
+}
+
+std::string TrimAscii(const std::string& input) {
+  const auto first = std::find_if_not(
+      input.begin(), input.end(),
+      [](unsigned char ch) { return std::isspace(ch) != 0; });
+  const auto last = std::find_if_not(
+      input.rbegin(), input.rend(),
+      [](unsigned char ch) { return std::isspace(ch) != 0; })
+                        .base();
+  return first < last ? std::string(first, last) : std::string();
+}
+
+std::vector<std::string> ParsePeerIps(const std::string& self_ip) {
+  std::vector<std::string> peers;
+  peers.push_back(self_ip);
+  const char* raw_env = ::getenv("CYBER_RTPS_PEERS");
+  if (raw_env == nullptr || *raw_env == '\0') {
+    return peers;
+  }
+  const std::string raw(raw_env);
+  std::size_t start = 0;
+  while (start <= raw.size()) {
+    const auto comma = raw.find(',', start);
+    const std::string token = TrimAscii(raw.substr(
+        start, comma == std::string::npos ? std::string::npos : comma - start));
+    if (!token.empty() &&
+        std::find(peers.begin(), peers.end(), token) == peers.end()) {
+      eprosima::fastrtps::rtps::Locator_t probe;
+      probe.kind = LOCATOR_KIND_UDPv4;
+      if (eprosima::fastrtps::rtps::IPLocator::setIPv4(probe, token)) {
+        peers.push_back(token);
+      } else {
+        AWARN << "ignoring invalid IPv4 entry in CYBER_RTPS_PEERS: " << token;
+      }
+    }
+    if (comma == std::string::npos) {
+      break;
+    }
+    start = comma + 1;
+  }
+  return peers;
+}
 
 }  // namespace
 
@@ -127,11 +199,22 @@ void Participant::CreateFastRtpsParticipant(
     part_attr_conf->CopyFrom(global_conf.transport_conf().participant_attr());
   }
 
+  const bool enable_multicast = EnvFlagEnabled("CYBER_RTPS_MULTICAST");
   eprosima::fastrtps::ParticipantAttributes attr;
   attr.rtps.port.domainIDGain =
       static_cast<uint16_t>(part_attr_conf->domain_id_gain());
   attr.rtps.port.portBase = static_cast<uint16_t>(part_attr_conf->port_base());
-  attr.rtps.builtin.avoid_builtin_multicast = true;
+  // Keep multicast disabled by default for deterministic single-host/unicast
+  // isolation (Fast DDS 2.14 "Disabling all Multicast Traffic"). Set
+  // CYBER_RTPS_MULTICAST=1 for standard SPDP multicast discovery on a LAN or
+  // multicast-capable container bridge.
+  attr.rtps.builtin.avoid_builtin_multicast = !enable_multicast;
+  const uint32_t socket_buf_bytes =
+      EnvUint32("CYBER_RTPS_SOCKET_BUFFER_BYTES", 0);
+  if (socket_buf_bytes > 0) {
+    attr.rtps.sendSocketBufferSize = socket_buf_bytes;
+    attr.rtps.listenSocketBufferSize = socket_buf_bytes;
+  }
   attr.rtps.builtin.discovery_config.use_SIMPLE_EndpointDiscoveryProtocol =
       true;
   attr.rtps.builtin.discovery_config.m_simpleEDP
@@ -168,16 +251,36 @@ void Participant::CreateFastRtpsParticipant(
   const auto process_id = common::GlobalData::Instance()->ProcessId();
   constexpr uint32_t kParticipantIdRange = 128;
   const uint32_t participant_id_parity = (send_port == 11512) ? 1u : 0u;
-  for (uint32_t id = participant_id_parity; id < (kParticipantIdRange * 2);
-       id += 2) {
-    eprosima::fastrtps::rtps::Locator_t peer_locator;
-    peer_locator.kind = LOCATOR_KIND_UDPv4;
-    RETURN_IF(
-        !eprosima::fastrtps::rtps::IPLocator::setIPv4(peer_locator, ip_env));
+  if (enable_multicast) {
+    // Explicitly advertise standard DDS SPDP multicast group (239.255.0.1) so
+    // peers on a LAN or bridge discover each other without a static peer list.
+    eprosima::fastrtps::rtps::Locator_t mcast_locator;
+    mcast_locator.kind = LOCATOR_KIND_UDPv4;
+    RETURN_IF(!eprosima::fastrtps::rtps::IPLocator::setIPv4(mcast_locator,
+                                                            "239.255.0.1"));
     RETURN_IF(!eprosima::fastrtps::rtps::IPLocator::setPhysicalPort(
-        peer_locator,
-        static_cast<uint16_t>(attr.rtps.port.getUnicastPort(domain_id, id))));
-    attr.rtps.builtin.initialPeersList.push_back(peer_locator);
+        mcast_locator,
+        static_cast<uint16_t>(attr.rtps.port.getMulticastPort(domain_id))));
+    attr.rtps.builtin.metatrafficMulticastLocatorList.push_back(mcast_locator);
+    attr.rtps.builtin.initialPeersList.push_back(mcast_locator);
+  } else {
+    const auto peer_ips = ParsePeerIps(ip_env);
+    for (const auto& peer_ip : peer_ips) {
+      for (uint32_t id = participant_id_parity; id < (kParticipantIdRange * 2);
+           id += 2) {
+        eprosima::fastrtps::rtps::Locator_t peer_locator;
+        peer_locator.kind = LOCATOR_KIND_UDPv4;
+        if (!eprosima::fastrtps::rtps::IPLocator::setIPv4(peer_locator,
+                                                          peer_ip)) {
+          AWARN << "skipping invalid RTPS initial peer IP: " << peer_ip;
+          break;
+        }
+        RETURN_IF(!eprosima::fastrtps::rtps::IPLocator::setPhysicalPort(
+            peer_locator, static_cast<uint16_t>(
+                              attr.rtps.port.getUnicastPort(domain_id, id))));
+        attr.rtps.builtin.initialPeersList.push_back(peer_locator);
+      }
+    }
   }
 
   const uint32_t start_slot = process_id % kParticipantIdRange;

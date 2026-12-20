@@ -1,6 +1,10 @@
 # AD/Robotics Middleware Gap Analysis & Architecture Design
 
-Status: Design proposal (no production code modified yet).
+Status: Partially implemented — Phases 1, 2, and 5 landed (see section 6);
+Phases 3, 4, and 6 remain design proposals. Default `diff_proc: ICEORYX` now
+routes `PodMessage` over `ICEORYX` and non-Pod messages (including Protobuf)
+over `SHM` (`hybrid_transmitter.h` / `hybrid_receiver.h`), while `diff_host`
+stays `RTPS`.
 
 ## 1. Positioning and Principles
 
@@ -192,12 +196,12 @@ Always follow **Red (failing test) -> Green (minimal change) -> Refactor (perf g
 
 | Stage | Size | Value | Task | First Red Test(s) | Perf / Safety Guardrail |
 | --- | --- | --- | --- | --- | --- |
-| **Phase 1: Quick Wins** | S | High | Fix Iceoryx `MessageInfo` loss + eliminate `std::string` copy in `EncodeMessageToIceoryxChunk` + remove dead `slow_consumer_policy` coercion | `pod_zero_copy_stress_test`: verify received `MessageInfo` (`sender_id`, `seq_num`) matches sender; unit test for unsupported slow-consumer policy | `core_transport_matrix_test` |
-| **Phase 2: Observability Core** | S–M | High | Add `TransportError` enum + error/stage counters in `metrics::Endpoint`; wire `IceoryxTransmitter` / `HybridTransmitter::Loan` / `GpuChannelSession` | Unit/integration tests asserting exact `TransportError` & metric count for oversize payload, mixed-receiver `Loan`, `require_consumer` drop, and pool exhaustion | `runtime_metrics_hot_path_benchmark_test` (no regression when `Mode::Off`) |
-| **Phase 3: QoS Honesty & Guards** | M | High | `CheckQosCompatibility` + Fast DDS incompatible-QoS listener + middleware `deadline`/`liveliness`/`lifespan` | Integration tests: mismatched `RELIABLE`/`BEST_EFFORT` fires callback + metric; stopped writer triggers `deadline`; expired `lifespan` sample dropped | `rtps_transceiver_test`, `hybrid_transceiver_test` |
-| **Phase 4: Time Sync** | M | High | Implement `TimeWindowSync` (`DataFusion` policy) with `max_skew_ns`, `wait_window_ns`, early emit, and drop metrics | `cyber/data/fusion/`: deterministic out-of-order / jitter / dropout traces asserting nearest match, early emit, skew rejection, and zero extra copy | `data_visitor_test`, `runtime_metrics_pubsub_benchmark_test` |
-| **Phase 5: Accepted P1s** | S–M | Medium | `ParameterServer` validator + `OnChange` callback; `ComponentBase` minimal health state | `parameter_server_test` (atomic reject + deadlock-free callback); `component_test` (health transition visible in `metrics` snapshot) | `tests:unit` |
-| **Phase 6: Production Resilience** | L | High | External `RouDi` restart/re-register, short-lived `PodMessage` capture in `cyber_recorder record -a`, chunk-size tiering, slow-consumer matrix | Integration tests killing/restarting external `RouDi`; `record -a` capturing short-lived Pod writers with zero loss; Valgrind leak matrix | `examples_regression_tests`, Valgrind matrix |
+| **Phase 1: Quick Wins** *(done)* | S | High | Fix Iceoryx `MessageInfo` loss + eliminate `std::string` copy in `EncodeMessageToIceoryxChunk` + remove dead `slow_consumer_policy` coercion | `pod_zero_copy_stress_test`: verify received `MessageInfo` (`sender_id`, `seq_num`) matches sender; unit test for unsupported slow-consumer policy | `core_transport_matrix_test` |
+| **Phase 2: Observability Core** *(done)* | S–M | High | Add `TransportError` enum + error/stage counters in `metrics::Endpoint`; wire `IceoryxTransmitter` / `HybridTransmitter::Loan` / `GpuChannelSession` | Unit/integration tests asserting exact `TransportError` & metric count for oversize payload, mixed-receiver `Loan`, `require_consumer` drop, and pool exhaustion | `runtime_metrics_hot_path_benchmark_test` (no regression when `Mode::Off`) |
+| **Phase 3: QoS Honesty & Guards** *(pending)* | M | High | `CheckQosCompatibility` + Fast DDS incompatible-QoS listener + middleware `deadline`/`liveliness`/`lifespan` | Integration tests: mismatched `RELIABLE`/`BEST_EFFORT` fires callback + metric; stopped writer triggers `deadline`; expired `lifespan` sample dropped | `rtps_transceiver_test`, `hybrid_transceiver_test` |
+| **Phase 4: Time Sync** *(pending)* | M | High | Implement `TimeWindowSync` (`DataFusion` policy) with `max_skew_ns`, `wait_window_ns`, early emit, and drop metrics | `cyber/data/fusion/`: deterministic out-of-order / jitter / dropout traces asserting nearest match, early emit, skew rejection, and zero extra copy | `data_visitor_test`, `runtime_metrics_pubsub_benchmark_test` |
+| **Phase 5: Accepted P1s** *(done)* | S–M | Medium | `ParameterServer` validator + `OnChange` callback; `ComponentBase` minimal health state | `parameter_server_test` (atomic reject + deadlock-free callback); `component_test` (health transition visible in `metrics` snapshot) | `tests:unit` |
+| **Phase 6: Production Resilience** *(pending)* | L | High | External `RouDi` restart/re-register, short-lived `PodMessage` capture in `cyber_recorder record -a`, chunk-size tiering, slow-consumer matrix | Integration tests killing/restarting external `RouDi`; `record -a` capturing short-lived Pod writers with zero loss; Valgrind leak matrix | `examples_regression_tests`, Valgrind matrix |
 
 ---
 

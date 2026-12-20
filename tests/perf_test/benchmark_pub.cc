@@ -208,9 +208,10 @@ bool ParsePublisherOptions(int argc, char** argv, PublisherOptions* options,
 
 bool RunBenchmarkPublisher(const PublisherOptions& options, std::string* error) {
   if (options.message_type == MessageType::kPod &&
-      options.coverage != CoverageMode::kInterProcess) {
+      options.coverage != CoverageMode::kInterProcess &&
+      options.coverage != CoverageMode::kInterHost) {
     if (error != nullptr) {
-      *error = "pod message_type currently requires --coverage=inter_process";
+      *error = "pod message_type requires inter_process or inter_host coverage";
     }
     return false;
   }

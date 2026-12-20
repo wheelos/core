@@ -256,9 +256,10 @@ bool ParseSubscriberOptions(int argc, char** argv, SubscriberOptions* options,
 
 bool RunBenchmarkSubscriber(const SubscriberOptions& options, std::string* error) {
   if (options.message_type == MessageType::kPod &&
-      options.coverage != CoverageMode::kInterProcess) {
+      options.coverage != CoverageMode::kInterProcess &&
+      options.coverage != CoverageMode::kInterHost) {
     if (error != nullptr) {
-      *error = "pod message_type currently requires --coverage=inter_process";
+      *error = "pod message_type requires inter_process or inter_host coverage";
     }
     return false;
   }

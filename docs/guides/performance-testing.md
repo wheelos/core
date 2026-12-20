@@ -12,16 +12,29 @@ Relevant repository locations:
 - `tests/perf_test/benchmark_pub.cc`
 - `tests/perf_test/benchmark_sub.cc`
 - `tests/perf_test/cyber_rt_benchmark_suite.cc`
+- `tests/perf_test/runtime_metrics_hot_path_benchmark.cc`
+- `tests/perf_test/runtime_metrics_pubsub_benchmark.cc`
+- `tests/perf_test/runtime_metrics_snapshot_benchmark.cc`
+- `scripts/release/run_performance_baseline.sh`
+- `scripts/testing/cross_host_rtps_check.py`
 
 ## Benchmark categories
 
 The target suite includes benchmark-style checks for:
 
-- publish throughput
-- subscription receive performance
-- zero-copy verification
-- sensor and POD-style payload handling
+- publish throughput and unthrottled flood saturation
+- subscription receive performance and 1→N fanout scaling
+- zero-copy verification (`borrowed_messages`, `copy_count`)
+- sensor and POD-style payload handling (`PodMessage` over `ICEORYX`)
 - SHM and same-host data path behavior
+- Runtime Metrics overhead (`runtime_metrics_hot_path_benchmark`, `runtime_metrics_pubsub_benchmark`, `runtime_metrics_snapshot_benchmark`)
+- real two-container isolated-network RTPS validation (`scripts/testing/cross_host_rtps_check.py`)
+
+## Notes on comparable measurements
+
+- Record `environment.build_config` (`opt` vs `fastbuild_or_dbg`) and `net.core.{rmem,wmem}_max` from the benchmark JSON before comparing runs.
+- Large RTPS payloads over UDP require tuned socket buffers; default Linux 208 KiB `rmem_max`/`wmem_max` drops fragmented multi-MiB frames even with `send_failures=0`.
+- `benchmark_monitor`'s `inter_host` sweep uses synthetic `host_ip` on one host; use `scripts/testing/cross_host_rtps_check.py` for real isolated-network cross-container RTPS checks.
 
 ## Build the benchmark targets
 

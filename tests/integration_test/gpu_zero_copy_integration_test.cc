@@ -152,6 +152,81 @@ TEST(GpuZeroCopyIntegrationTest, RealGpuPublishAndReceiveLoop) {
   cudaStreamDestroy(consumer_stream);
 }
 
+TEST(GpuZeroCopyIntegrationTest, MultiFramePipelineFanout1To2) {
+  int device_count = 0;
+  ASSERT_EQ(cudaGetDeviceCount(&device_count), cudaSuccess);
+  if (device_count == 0) {
+    GTEST_SKIP() << "No CUDA device available on host.";
+  }
+
+  constexpr uint32_t kTotalFrames = 25;
+  constexpr uint32_t kSlotCount = 4;
+  constexpr size_t kFrameBytes = 1920 * 1080;
+
+  NvSciBufPoolConfig config;
+  config.slot_count = kSlotCount;
+  config.slot_size = kFrameBytes;
+  config.alignment = 4096;
+
+  auto pool = std::make_shared<NvSciBufPool>(config);
+  ASSERT_TRUE(pool->Initialize());
+
+  auto sync_engine = std::make_shared<NvSciSyncEngine>(100);
+  auto session =
+      std::make_shared<GpuChannelSession>(8888, pool, sync_engine);
+
+  constexpr uint64_t kConsumerA = 1001;
+  constexpr uint64_t kConsumerB = 1002;
+  session->RegisterConsumer(kConsumerA);
+  session->RegisterConsumer(kConsumerB);
+
+  uint32_t consumer_a_received = 0;
+  uint32_t consumer_b_received = 0;
+  for (uint32_t frame = 1; frame <= kTotalFrames; ++frame) {
+    const int slot = session->AcquireSlot();
+    ASSERT_GE(slot, 0) << "Buffer pool starved at frame " << frame;
+
+    void* dev_ptr = pool->GetDevicePtr(slot);
+    ASSERT_NE(dev_ptr, nullptr);
+    const uint8_t fill_val = static_cast<uint8_t>(frame & 0xFF);
+    ASSERT_EQ(cudaMemset(dev_ptr, fill_val, 1024), cudaSuccess);
+
+    CudaImageHeader meta;
+    meta.frame_id = frame;
+    meta.timestamp_ns = frame * 1000000ULL;
+
+    GpuTransportPacket packet;
+    {
+      GpuLoanedMessage<CudaImageHeader> loaned(slot, dev_ptr, &meta, session);
+      ASSERT_TRUE(loaned.Publish(&packet));
+    }
+
+    for (const uint64_t cid : {kConsumerA, kConsumerB}) {
+      GpuConstView<CudaImageHeader> view(packet, &meta, cid, session);
+      ASSERT_TRUE(view.WaitUntilReady(nullptr));
+      uint8_t read_byte = 0;
+      ASSERT_EQ(cudaMemcpy(&read_byte, view.device_ptr(), 1,
+                           cudaMemcpyDeviceToHost),
+                cudaSuccess);
+      EXPECT_EQ(read_byte, fill_val);
+      EXPECT_EQ(view->frame_id, frame);
+      ASSERT_TRUE(view.SignalCompletion(nullptr));
+      if (cid == kConsumerA) {
+        ++consumer_a_received;
+      } else {
+        ++consumer_b_received;
+      }
+    }
+    EXPECT_EQ(pool->GetSlotState(slot), SlotState::FREE);
+  }
+
+  EXPECT_EQ(consumer_a_received, kTotalFrames);
+  EXPECT_EQ(consumer_b_received, kTotalFrames);
+  for (uint32_t i = 0; i < kSlotCount; ++i) {
+    EXPECT_EQ(pool->GetSlotState(i), SlotState::FREE);
+  }
+}
+
 }  // namespace transport
 }  // namespace cyber
 }  // namespace apollo

@@ -33,6 +33,7 @@
 #include "cyber/record/record_reader.h"
 #include "cyber/tools/cyber_recorder/play/play_param.h"
 #include "cyber/tools/cyber_recorder/play/play_task_buffer.h"
+#include "cyber/transport/message/pod_message.h"
 
 namespace apollo {
 namespace cyber {
@@ -46,6 +47,8 @@ class PlayTaskProducer {
   using RecordReaderPtr = std::shared_ptr<RecordReader>;
   using WriterPtr = std::shared_ptr<Writer<message::RawMessage>>;
   using WriterMap = std::unordered_map<std::string, WriterPtr>;
+  using PodWriterPtr = std::shared_ptr<Writer<transport::PodMessage>>;
+  using PodWriterMap = std::unordered_map<std::string, PodWriterPtr>;
   using MessageTypeMap = std::unordered_map<std::string, std::string>;
   using MessageProtoDescMap = std::unordered_map<std::string, std::string>;
 
@@ -75,6 +78,7 @@ class PlayTaskProducer {
 
   NodePtr node_;
   WriterMap writers_;
+  PodWriterMap pod_writers_;
   MessageTypeMap msg_types_;
   MessageProtoDescMap msg_proto_descs_;
   std::vector<RecordReaderPtr> record_readers_;

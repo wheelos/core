@@ -48,12 +48,17 @@
   - `./bazel-bin/examples/record_play/record_play_tool_example --mode=benchmark --source=/mnt/synology/apollo/sensor_rgb.record --output=/tmp/record_play_pod.record --manifest=/tmp/record_play_pod.manifest.tsv --max_per_channel=64`
   - parse the emitted `baseline` line for protobuf/POD messages, bytes, MB/s,
     msg/s, and speedup.
+- Completed baseline fixes (2026-12):
+  - default `diff_proc: ICEORYX` now routes `PodMessage` → `ICEORYX` and non-Pod (Protobuf) → `SHM` (`hybrid_transmitter.h` / `hybrid_receiver.h`)
+  - eliminated 8 MiB `IceoryxByteChunk` zero-fill on every `publisher_.loan()` (`cyber/transport/iceoryx_chunk.h`)
+  - added `CYBER_RTPS_PEERS` (validated unicast peers), `CYBER_RTPS_MULTICAST=1` (SPDP `239.255.0.1`), `CYBER_RTPS_SOCKET_BUFFER_BYTES`, and `CYBER_RTPS_ASYNC_PUBLISH=1`
+  - enabled native `PodMessage` record/play in `cyber_recorder` and moved `Recorder::TopologyCallback` off the 2 MiB croutine stack
+  - verified external RouDi `SIGKILL` recovery (`scripts/testing/external_roudi_recovery_check.py`), multi-container RTPS matrix + `disconnect/reconnect` (`scripts/testing/cross_host_rtps_check.py`), and `-c opt` baselines in `../reports/communication-benchmark-v1.md`
 - Known remaining production work:
-  - generic `cyber_recorder record -a` still needs a stronger dynamic-discovery
-    acceptance test for short-lived Pod writers; conversion and playback paths
-    are already Pod-schema-aware
-  - add RouDi restart/re-register validation with an externally managed daemon
-  - add slow-consumer matrices for every QoS/backpressure mode
+  - multi-frame `cyber_recorder play` zero-copy acceptance test with a live `PodMessage` subscriber (currently only single-frame smoke verified)
+  - root-cause `SHM N→1` (4/8 writers) 0.15%–0.20% concurrent drop
+  - two-physical-host RTPS + `tc netem`, GPU cross-process `1→2`/`1→4` fanout, 8-hour soak, and slow-consumer matrices for every QoS/backpressure mode
+  - `GPU` v1.0 scope is single-writer per channel per host (`1→1`, `1→N`); `N→1` requires explicit architecture change
 
 3. **Introduce heterogeneous memory abstractions**
    - add explicit buffer-handle negotiation only after CPU shared-memory semantics are stable
