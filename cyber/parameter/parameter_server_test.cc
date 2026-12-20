@@ -68,6 +68,44 @@ TEST_F(ParameterServerTest, list_parameter) {
   EXPECT_EQ(1, parameters[0].AsInt64());
 }
 
+TEST_F(ParameterServerTest, validator_rejects_invalid_and_keeps_old_value) {
+  ps_->SetParameter(Parameter("threshold", 10));
+  ps_->SetValidator([](const Parameter& param) {
+    return param.Name() != "threshold" || param.AsInt64() >= 0;
+  });
+
+  EXPECT_FALSE(ps_->TrySetParameter(Parameter("threshold", -5)));
+  Parameter out;
+  ASSERT_TRUE(ps_->GetParameter("threshold", &out));
+  EXPECT_EQ(10, out.AsInt64());
+
+  EXPECT_TRUE(ps_->TrySetParameter(Parameter("threshold", 25)));
+  ASSERT_TRUE(ps_->GetParameter("threshold", &out));
+  EXPECT_EQ(25, out.AsInt64());
+}
+
+TEST_F(ParameterServerTest, change_callback_invoked_outside_lock) {
+  int callback_count = 0;
+  int64_t observed_value = -1;
+  ps_->SetValidator([](const Parameter& param) {
+    return param.AsInt64() > 0;
+  });
+  ps_->AddChangeCallback([&](const Parameter& param) {
+    ++callback_count;
+    // Must not deadlock when calling back into ParameterServer.
+    Parameter current;
+    ASSERT_TRUE(ps_->GetParameter(param.Name(), &current));
+    observed_value = current.AsInt64();
+  });
+
+  EXPECT_FALSE(ps_->TrySetParameter(Parameter("gain", 0)));
+  EXPECT_EQ(0, callback_count);
+
+  EXPECT_TRUE(ps_->TrySetParameter(Parameter("gain", 7)));
+  EXPECT_EQ(1, callback_count);
+  EXPECT_EQ(7, observed_value);
+}
+
 }  // namespace cyber
 }  // namespace apollo
 

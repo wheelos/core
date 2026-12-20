@@ -113,6 +113,7 @@ class HybridTransmitter : public Transmitter<M> {
   bool IsLoanSupported() const override;
   bool Loan(std::size_t size, LoanedMessage<M>* loaned_msg) override;
   bool Publish(LoanedMessage<M>&& loaned_msg) override;
+  void SetMetric(const std::shared_ptr<metrics::Endpoint>& metric) override;
 
  private:
   bool HasActiveReceiversOnly(OptionalMode mode) const;
@@ -286,18 +287,37 @@ bool HybridTransmitter<M>::HasActiveReceiversOnly(OptionalMode mode) const {
 }
 
 template <typename M>
+void HybridTransmitter<M>::SetMetric(
+    const std::shared_ptr<metrics::Endpoint>& metric) {
+  Transmitter<M>::SetMetric(metric);
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (auto& item : transmitters_) {
+    if (item.second != nullptr) {
+      item.second->SetMetric(metric);
+    }
+  }
+}
+
+template <typename M>
 bool HybridTransmitter<M>::Loan(std::size_t size, LoanedMessage<M>* loaned_msg) {
   std::lock_guard<std::mutex> lock(mutex_);
   auto it = transmitters_.find(OptionalMode::ICEORYX);
   if (it != transmitters_.end() && it->second != nullptr &&
       HasActiveReceiversOnly(OptionalMode::ICEORYX)) {
-    return it->second->Loan(size, loaned_msg);
+    const bool ok = it->second->Loan(size, loaned_msg);
+    this->last_error_.store(it->second->last_error(),
+                            std::memory_order_relaxed);
+    return ok;
   }
   it = transmitters_.find(OptionalMode::SHM);
   if (it != transmitters_.end() && it->second != nullptr &&
       HasActiveReceiversOnly(OptionalMode::SHM)) {
-    return it->second->Loan(size, loaned_msg);
+    const bool ok = it->second->Loan(size, loaned_msg);
+    this->last_error_.store(it->second->last_error(),
+                            std::memory_order_relaxed);
+    return ok;
   }
+  this->RecordError(TransportError::kUnsupported);
   return false;
 }
 
@@ -307,13 +327,20 @@ bool HybridTransmitter<M>::Publish(LoanedMessage<M>&& loaned_msg) {
   auto it = transmitters_.find(OptionalMode::ICEORYX);
   if (it != transmitters_.end() && it->second != nullptr &&
       HasActiveReceiversOnly(OptionalMode::ICEORYX)) {
-    return it->second->Publish(std::move(loaned_msg));
+    const bool ok = it->second->Publish(std::move(loaned_msg));
+    this->last_error_.store(it->second->last_error(),
+                            std::memory_order_relaxed);
+    return ok;
   }
   it = transmitters_.find(OptionalMode::SHM);
   if (it != transmitters_.end() && it->second != nullptr &&
       HasActiveReceiversOnly(OptionalMode::SHM)) {
-    return it->second->Publish(std::move(loaned_msg));
+    const bool ok = it->second->Publish(std::move(loaned_msg));
+    this->last_error_.store(it->second->last_error(),
+                            std::memory_order_relaxed);
+    return ok;
   }
+  this->RecordError(TransportError::kUnsupported);
   return false;
 }
 

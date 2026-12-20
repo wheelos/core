@@ -43,6 +43,21 @@ cc_library(
     hdrs = ["iceoryx_chunk.h"],
     deps = [
         "//cyber/message:message_traits",
+        "//cyber/transport/message:message_info",
+        "//cyber/transport/message:pod_message",
+    ],
+)
+
+cc_test(
+    name = "iceoryx_chunk_test",
+    size = "small",
+    srcs = ["iceoryx_chunk_test.cc"],
+    deps = [
+        ":iceoryx_chunk",
+        "//cyber/message:raw_message",
+        "//cyber/transport/message:message_info",
+        "//cyber/transport/message:pod_message",
+        "@com_google_googletest//:gtest_main",
     ],
 )
 

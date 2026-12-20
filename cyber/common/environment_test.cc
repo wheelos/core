@@ -85,6 +85,18 @@ TEST(EnvironmentTest, resolve_runfiles_skips_missing_workspaces) {
   EXPECT_EQ(fs::path(resolved), fs::canonical(root / "wheelos_core+" / "cyber" /
                                               "conf" / "cyber.pb.conf"));
 
+  const char* old_runtime_root = std::getenv("WHEELOS_RUNTIME_ROOT");
+  const std::string saved_runtime_root =
+      old_runtime_root ? old_runtime_root : "";
+  unsetenv("WHEELOS_RUNTIME_ROOT");
+  EXPECT_EQ(fs::path(WorkRoot()),
+            fs::canonical(root / "wheelos_core+" / "cyber"));
+  if (old_runtime_root) {
+    setenv("WHEELOS_RUNTIME_ROOT", saved_runtime_root.c_str(), 1);
+  } else {
+    unsetenv("WHEELOS_RUNTIME_ROOT");
+  }
+
   if (old_runfiles) {
     setenv("RUNFILES_DIR", saved_runfiles.c_str(), 1);
   } else {

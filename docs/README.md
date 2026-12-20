@@ -43,8 +43,8 @@ This repository has two documentation layers:
 
 ## Examples
 
-- [Common component example](../examples/common_component_example/README.md)
-- [Timer component example](../examples/timer_component_example/README.md)
+- [Common component example](../examples/components/common_component_example/README.md)
+- [Timer component example](../examples/components/timer_component_example/README.md)
 
 ## Reference
 

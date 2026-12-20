@@ -72,13 +72,13 @@ int main(int argc, char** argv) {
 Build the repository examples with:
 
 ```bash
-bazel build //:robot
+bazel build //:core
 ```
 
 Run the binaries from separate terminals after sourcing the runtime:
 
 ```bash
-source bazel-bin/robot/bin/setup.bash
+source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
 "$WHEELOS_RUNTIME_ROOT/bin/examples/talker"
 "$WHEELOS_RUNTIME_ROOT/bin/examples/listener"
 ```
@@ -105,10 +105,10 @@ request->set_msg_id(1);
 auto response = client->SendRequest(request);
 ```
 
-The complete executable is in `examples/service.cc`:
+The complete executable is in `examples/cpp/service.cc`:
 
 ```bash
-bazel run //examples:service
+bazel run //examples/cpp:service
 ```
 
 ## Parameters
@@ -161,8 +161,8 @@ contains a complete BUILD, DAG, launch, and runtime example.
 The timer example can be built and run inside the Core container with:
 
 ```bash
-bazel build //examples/timer_component_example:robot
-source bazel-bin/examples/timer_component_example/robot/bin/setup.bash
+bazel build //:core
+source bazel-bin/core/bin/setup.bash
 mainboard -d dag/timer_component_example/timer.dag
 ```
 
@@ -194,7 +194,7 @@ timer.Start();
 back. The repository example writes and reads `test.record`:
 
 ```bash
-bazel run //examples:record
+bazel run //examples/cpp:record
 ```
 
 The central native operations are:

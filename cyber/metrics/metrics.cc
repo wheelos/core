@@ -367,6 +367,55 @@ void Endpoint::ObserveSchedulingLatency(std::chrono::nanoseconds duration,
     scheduling_latency_->Observe(duration, now);
   }
 }
+void Endpoint::RecordTransportError(TransportError error) {
+  if (error == TransportError::kOk ||
+      error >= TransportError::kCount ||
+      Registry::Instance().mode() == Mode::Off) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  ++counters_.transport_error_counts[static_cast<size_t>(error)];
+}
+void Endpoint::RecordLoan(bool ok, bool fallback_copy) {
+  if (!ok || Registry::Instance().mode() == Mode::Off) return;
+  std::lock_guard<std::mutex> lock(mutex_);
+  ++counters_.loan_ok_count;
+  if (fallback_copy) ++counters_.loan_fallback_copy_count;
+}
+void Endpoint::RecordBorrow() {
+  if (Registry::Instance().mode() == Mode::Off) return;
+  std::lock_guard<std::mutex> lock(mutex_);
+  ++counters_.borrow_ok_count;
+}
+void Endpoint::RecordGpuQuarantine(uint64_t count) {
+  if (Registry::Instance().mode() == Mode::Off) return;
+  std::lock_guard<std::mutex> lock(mutex_);
+  counters_.gpu_quarantine_count += count;
+}
+void Endpoint::RecordGpuFenceTimeout(uint64_t count) {
+  if (Registry::Instance().mode() == Mode::Off) return;
+  std::lock_guard<std::mutex> lock(mutex_);
+  counters_.gpu_fence_timeout_count += count;
+}
+void Endpoint::RecordGpuConsumerLost(uint64_t count) {
+  if (Registry::Instance().mode() == Mode::Off) return;
+  std::lock_guard<std::mutex> lock(mutex_);
+  counters_.gpu_consumer_lost_count += count;
+}
+void Endpoint::RecordGpuPublishRollback(uint64_t count) {
+  if (Registry::Instance().mode() == Mode::Off) return;
+  std::lock_guard<std::mutex> lock(mutex_);
+  counters_.gpu_publish_rollback_count += count;
+}
+void Endpoint::SetHealth(ComponentHealth health, uint32_t code) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  counters_.health = health;
+  counters_.health_code = code;
+  counters_.health_updated_unix_ns = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::system_clock::now().time_since_epoch())
+          .count());
+}
 EndpointSnapshot Endpoint::Snapshot(TimePoint now) const {
   EndpointSnapshot result;
   {
@@ -689,6 +738,24 @@ std::string ProcessSnapshot::ToJson() const {
              "\"p99_ns\":null,\"p999_ns\":null,\"max_ns\":null,"
              "\"reason\":\"not_instrumented\"}";
     }
+    out << ",\"transport_errors\":{";
+    bool first_err = true;
+    for (size_t idx = 1; idx < kTransportErrorCount; ++idx) {
+      if (!first_err) out << ",";
+      first_err = false;
+      out << "\"" << TransportErrorName(static_cast<TransportError>(idx))
+          << "\":" << e.transport_error_counts[idx];
+    }
+    out << "},\"zero_copy\":{\"loan_ok\":" << e.loan_ok_count
+        << ",\"loan_fallback_copy\":" << e.loan_fallback_copy_count
+        << ",\"borrow_ok\":" << e.borrow_ok_count
+        << "},\"gpu\":{\"quarantine\":" << e.gpu_quarantine_count
+        << ",\"fence_timeout\":" << e.gpu_fence_timeout_count
+        << ",\"consumer_lost\":" << e.gpu_consumer_lost_count
+        << ",\"publish_rollback\":" << e.gpu_publish_rollback_count
+        << "},\"health\":{\"state\":\"" << ComponentHealthName(e.health)
+        << "\",\"code\":" << static_cast<uint64_t>(e.health_code)
+        << ",\"updated_at_unix_ns\":" << e.health_updated_unix_ns << "}";
     out << "}";
   }
   out << "]}";

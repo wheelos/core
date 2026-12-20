@@ -12,7 +12,7 @@
 1. **Stabilize the 2.14.x line**
    - keep patch surface minimal
    - preserve the current example/RTPS regression suite as a release gate
-   - continue validating record, FlatBuffers, and pycyber surfaces together
+   - continue validating record, PodMessage, and pycyber surfaces together
 
 2. **Strengthen zero-copy on the same host**
    - improve intra-process and shared-memory/data-sharing paths first

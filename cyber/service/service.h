@@ -19,8 +19,9 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
+#include <deque>
 #include <functional>
-#include <list>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -116,15 +117,15 @@ class Service : public ServiceBase {
   std::shared_ptr<transport::Receiver<Request>> request_receiver_;
   std::string request_channel_;
   std::string response_channel_;
-  std::mutex service_handle_request_mutex_;
 
+  static constexpr std::size_t kMaxPendingRequests = 1024;
   std::atomic<bool> inited_{false};
   void Enqueue(std::function<void()>&& task);
   void Process();
   std::thread thread_;
   std::mutex queue_mutex_;
   std::condition_variable condition_;
-  std::list<std::function<void()>> tasks_;
+  std::deque<std::function<void()>> tasks_;
 };
 
 template <typename Request, typename Response>
@@ -145,6 +146,11 @@ void Service<Request, Response>::destroy() {
 template <typename Request, typename Response>
 inline void Service<Request, Response>::Enqueue(std::function<void()>&& task) {
   std::lock_guard<std::mutex> lg(queue_mutex_);
+  if (tasks_.size() >= kMaxPendingRequests) {
+    AWARN << "Service queue full for " << request_channel_
+          << "; dropping oldest pending request.";
+    tasks_.pop_front();
+  }
   tasks_.emplace_back(std::move(task));
   condition_.notify_one();
 }
@@ -153,9 +159,10 @@ template <typename Request, typename Response>
 void Service<Request, Response>::Process() {
   while (!cyber::IsShutdown()) {
     std::unique_lock<std::mutex> ul(queue_mutex_);
-    condition_.wait(
-        ul, [this]() { return !inited_.load() || !this->tasks_.empty(); });
-    if (!inited_.load()) {
+    condition_.wait(ul, [this]() {
+      return !inited_.load() || cyber::IsShutdown() || !this->tasks_.empty();
+    });
+    if (!inited_.load() || cyber::IsShutdown()) {
       break;
     }
     if (!tasks_.empty()) {
@@ -225,7 +232,6 @@ void Service<Request, Response>::HandleRequest(
     return;
   }
   ADEBUG << "handling request:" << request_channel_;
-  std::lock_guard<std::mutex> lk(service_handle_request_mutex_);
   auto response = std::make_shared<Response>();
   service_callback_(request, response);
   transport::MessageInfo msg_info(message_info);

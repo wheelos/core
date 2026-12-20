@@ -102,6 +102,22 @@ else
   fi
 fi
 
+if [[ "${mode}" == "dev" && -d "${CORE_HOME_DIR}" ]]; then
+  bashrc="${CORE_HOME_DIR}/.bashrc"
+  marker="# >>> wheelos-core runtime >>>"
+  if [[ ! -f "${bashrc}" ]] || ! grep -Fq "${marker}" "${bashrc}"; then
+    cat >> "${bashrc}" <<'EOF'
+
+# >>> wheelos-core runtime >>>
+if [ -f /workspace/bazel-bin/core/bin/setup.bash ]; then
+  # shellcheck disable=SC1091
+  source /workspace/bazel-bin/core/bin/setup.bash
+fi
+# <<< wheelos-core runtime <<<
+EOF
+  fi
+fi
+
 exec_args=()
 if [[ ! -t 0 ]]; then
   exec_args=(-T)

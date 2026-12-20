@@ -128,7 +128,7 @@ Python record success may have used synchronous fallback.
 
 3. **Standalone Binary Sanity:**
    ```bash
-   bazel build --config=ci //examples:talker //examples:listener //examples:record
+   bazel build --config=ci //examples/cpp:talker //examples/cpp:listener //examples/cpp:record
    ```
 
 ---

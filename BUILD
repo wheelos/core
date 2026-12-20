@@ -6,73 +6,39 @@ load("//tools/sdk:cc_headers.bzl", "cc_sdk_headers")
 
 package(default_visibility = ["//:internal"])
 
-runtime_product(
-    name = "robot",
-    modules = [
-        "//examples:native_examples",
-        "//examples:native_python_examples",
-        "//examples:robot_launch",
-        "//examples/common_component_example:native_module",
-        "//examples/record_play:native_module",
-        "//examples/timer_component_example:native_module",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-runtime_archive(
-    name = "robot_archive",
-    runtime = ":robot",
-)
-
-pkg_tar(
-    name = "robot_tar",
-    extension = "tar.gz",
-    package_file_name = "robot.tar.gz",
-    visibility = ["//visibility:public"],
-    deps = [":robot_archive"],
-)
-
-pkg_tar(
-    name = "robot_deb_data",
-    package_dir = "/opt/wheelos/robot",
-    deps = [":robot_archive"],
-)
-
-pkg_deb(
-    name = "robot_deb",
-    architecture = "amd64",
-    data = ":robot_deb_data",
-    depends = [
-        "libatomic1",
-        "libc6 (>= 2.35)",
-        "libgcc-s1",
-        "libstdc++6",
-        "libtinfo6",
-        "python3 (>= 3.10)",
-        "python3 (<< 3.11)",
-        "zlib1g",
-    ],
-    description = "WheelOS example robot runtime",
-    maintainer = "WheelOS",
-    package = "wheelos-robot",
-    version = "1.0.6",
-    visibility = ["//visibility:public"],
-)
-
+# Single development runtime: Core tools plus CPU example modules.
 runtime_product(
     name = "core",
-    modules = [],
+    modules = [
+        "//examples/components/common_component_example:native_module",
+        "//examples/components/timer_component_example:native_module",
+        "//examples/cpp:native_module",
+        "//examples/pycyber:native_module",
+        "//examples/record_play:native_module",
+        "//examples/zero_copy:native_module",
+    ],
     visibility = ["//visibility:public"],
+)
+
+# Tools-only runtime used solely to build //:core_deb without examples.
+# Keeping it as a separate target avoids a Starlark transition that would
+# recompile all C++ dependencies under a second configuration hash.
+runtime_product(
+    name = "core_tools",
+    modules = [],
+    visibility = ["//visibility:private"],
 )
 
 runtime_archive(
     name = "core_archive",
-    runtime = ":core",
+    runtime = ":core_tools",
+    visibility = ["//visibility:private"],
 )
 
 pkg_tar(
     name = "core_deb_opt",
     package_dir = "/opt/wheelos/core",
+    visibility = ["//visibility:private"],
     deps = [":core_archive"],
 )
 
@@ -149,7 +115,6 @@ cc_sdk_headers(
         "//cyber/component:timer_component",
         "//cyber/gpu:gpu_reader",
         "//cyber/gpu:gpu_writer",
-        "//cyber/message:flatbuffers_message",
         "//cyber/message:raw_message",
         "//cyber/node",
         "//cyber/node:reader",

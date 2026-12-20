@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DISTDIR="${DISTDIR:-/tmp/cache/}"
+if [ -d /cache/distdir ]; then
+  DISTDIR="${DISTDIR:-/cache/distdir}"
+else
+  DISTDIR="${DISTDIR:-/tmp/cache/}"
+fi
 RUN_PYCYBER=false
 
 while [ "$#" -gt 0 ]; do

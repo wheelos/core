@@ -7,11 +7,15 @@
   ```bash
   sudo bash scripts/deploy/build.sh
   ```
-- Full build:
+- Development runtime (Core tools + CPU examples):
   ```bash
-  bash scripts/build.sh
+  bazel build //:core
   ```
-  That script currently runs:
+- Tools-only Core package (no examples):
+  ```bash
+  bazel build --config=release //:core_deb
+  ```
+- CI helper script `scripts/build.sh` runs:
   ```bash
   bazel build --config=ci //cyber/... --distdir=/tmp/cache/
   ```
@@ -55,12 +59,11 @@
     --test_output=errors
   ```
 - `//tests/integration_test:examples_regression_tests` is the long-lived example coverage entrypoint. It covers binary payload integrity (including embedded `\0` bytes for the Fast CDR string patch path), 1 writer / N readers fanout, N writers / 1 reader fanin, multi-client service round trips, payload-size pub/sub stress, and service burst matrices. Keep these tests discovery-gated and rely on bounded completion plus low-bar throughput assertions instead of brittle absolute latency checks.
-- Run examples through the assembled product:
+- Run examples through the single development runtime:
   ```bash
-  bazel build --config=ci //:robot
-  source "$(bazel cquery --config=ci //:robot --output=files)/bin/setup.bash"
-  listener
-  talker
+  bazel build //:core
+  source bazel-bin/core/bin/setup.bash
+  cyber_launch start launch/timer_component_example/timer.launch
   ```
 - Lint scripts exist under `scripts/lint/`:
   ```bash
@@ -85,7 +88,7 @@
 - Component wiring is configuration-driven:
   - `cyber/proto/dag_conf.proto` defines `module_config`, `module_library`, `components`, and `timer_components`
   - `cyber/proto/component_conf.proto` defines component names, reader channels, config files, flag files, and timer intervals
-  - `examples/common_component_example/` and `examples/timer_component_example/` are the best end-to-end references for how a component class, its shared library, and its `.dag` file fit together
+  - `examples/components/common_component_example/` and `examples/components/timer_component_example/` are the best end-to-end references for how a component class, its shared library, and its `.dag` file fit together
 - Message transport is layered:
   - `cyber/transport/transport.h` can create INTRA, SHM, RTPS, or HYBRID transmitters/receivers
   - HYBRID is the default

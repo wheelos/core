@@ -3,7 +3,7 @@
 A WheelOS runtime is a relocatable application directory. Bazel build output,
 an extracted archive, and an installed application share the same layout:
 
-The `//:robot`, `//:core`, and `//examples:gpu_runtime` targets use this
+The `//:core` and `//examples/gpu:gpu_runtime` targets use this
 layout.
 
 ```text
@@ -27,9 +27,9 @@ layout.
 The three normal user actions are:
 
 ```bash
-bazel build //:robot
-source <runtime>/bin/setup.bash
-cyber_launch start launch/robot/robot.launch
+bazel build //:core
+source <runtime>/bin/setup.bash   # automatic in dev container interactive shells
+cyber_launch start launch/timer_component_example/timer.launch
 ```
 
 For one DAG, use:
@@ -166,9 +166,8 @@ prefixes resolve under the runtime root.
 ## Packaging
 
 ```bash
-bazel build //:robot
-bazel build //:robot_tar
-bazel build //:robot_deb
+bazel build //:core
+bazel build --config=release //:core_deb
 ```
 
 Archive and package targets contain the runtime tree. They do not copy the

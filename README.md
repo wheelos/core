@@ -111,20 +111,19 @@ Abseil and GoogleTest remain at the latest versions compatible with
 Protobuf's Abseil compatibility level 1.
 
 ```bash
-bash scripts/build.sh
-```
+# Single development runtime: Core tools + CPU examples (use --config=release for optimized/stripped output)
+bazel build //:core
 
-Run the build inside the container. The repository default build entry point is
-`scripts/build.sh`, which runs Bazel with the CI configuration and `//cyber/...`
-by default. For narrower checks, the repository also documents:
-
-```bash
+# Library-only build / unit tests (does not refresh bazel-bin/core/)
 bazel build //cyber
 bazel test //cyber/message/...
 ```
 
-For containerized unit, integration, installed-package E2E and release gates,
-see the [test ownership and release workflow](docs/guides/release-and-verification.md).
+Run builds inside the container. In `dev` mode, interactive shells
+automatically source `/workspace/bazel-bin/core/bin/setup.bash` once built.
+For CI or release validation with the repository's default cache settings, see
+`scripts/build.sh` and the
+[test ownership and release workflow](docs/guides/release-and-verification.md).
 
 ## Offline / vendor build mode
 
@@ -133,7 +132,7 @@ workflow for offline or air-gapped builds. Generate the lockfile and vendor
 tree while online, then publish a self-contained archive:
 
 ```bash
-bazel mod deps --config=ci --lockfile_mode=update
+bazel mod deps --config=release --lockfile_mode=update
 bash scripts/release/build_vendor_bundle.sh --outdir artifacts/vendor
 ```
 
@@ -158,7 +157,7 @@ mkdir -p /tmp/empty-repository-cache
 bazel \
   --output_user_root=/tmp/wheelos-vendor-output \
   build \
-  --config=ci \
+  --config=release \
   --lockfile_mode=error \
   --vendor_dir=vendor/bazel \
   --repository_cache=/tmp/empty-repository-cache \
@@ -174,25 +173,32 @@ registries.
 
 ## Install the runtime bundle
 
+Build inside the container, then install the resulting `.deb` on the host or
+target Ubuntu 22.04 machine (the `dev` container is non-root and has no `sudo`):
+
 ```bash
-bazel build --config=ci //:core_deb
-DEB="$(bazel cquery --config=ci //:core_deb --output=files | grep '\.deb$')"
+# Inside the Core container:
+bazel build --config=release //:core_deb
+DEB="$(bazel cquery --config=release //:core_deb --output=files | grep '\.deb$')"
+
+# On the host or target machine:
 sudo apt install "$DEB"
 source /opt/wheelos/core/bin/setup.bash
 cyber_launch --help
 ```
 
 The Debian package provides the tools-only runtime under `/opt/wheelos/core`.
+Release and validation scripts under `scripts/release/` require `git`; run them
+in the test container (`CORE_MODE=test bash docker/enter_container.sh`).
 
 # Examples
 
-The CPU example product uses the same runtime layout for source, archive and
-installation:
+CPU examples are included in the single `//:core` development runtime:
 
 ```bash
-bazel build //:robot
-source bazel-bin/robot/bin/setup.bash
-cyber_launch start launch/robot/robot.launch
+bazel build //:core
+source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
+cyber_launch start launch/timer_component_example/timer.launch
 ```
 
 See [source build and run](docs/guides/source-build-and-run.md) for the Core
@@ -221,8 +227,8 @@ guide list.
   [C++ API](docs/doxy-docs/source/cpp-api.md) ·
   [Python API](docs/doxy-docs/source/python-api.md) ·
   [Terms](docs/doxy-docs/source/terms.md)
-- **Examples:** [Common component](examples/common_component_example/README.md) ·
-  [Timer component](examples/timer_component_example/README.md)
+- **Examples:** [Common component](examples/components/common_component_example/README.md) ·
+  [Timer component](examples/components/timer_component_example/README.md)
 
 The guides are the recommended entry point for installation and runtime usage;
 generated API documentation remains the code-level reference.

@@ -17,7 +17,9 @@
 #ifndef CYBER_NODE_NODE_SERVICE_IMPL_H_
 #define CYBER_NODE_NODE_SERVICE_IMPL_H_
 
+#include <algorithm>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -76,6 +78,7 @@ class NodeServiceImpl {
   auto CreateClient(const std::string& service_name) ->
       typename std::shared_ptr<Client<Request, Response>>;
 
+  std::mutex list_mutex_;
   std::vector<std::weak_ptr<ServiceBase>> service_list_;
   std::vector<std::weak_ptr<ClientBase>> client_list_;
   std::string node_name_;
@@ -92,12 +95,22 @@ auto NodeServiceImpl::CreateService(
       node_name_, service_name, service_callback);
   RETURN_VAL_IF(!service_ptr->Init(), nullptr);
 
-  service_list_.emplace_back(service_ptr);
-  attr_.set_service_name(service_name);
+  {
+    std::lock_guard<std::mutex> lock(list_mutex_);
+    service_list_.erase(
+        std::remove_if(service_list_.begin(), service_list_.end(),
+                       [](const std::weak_ptr<ServiceBase>& entry) {
+                         return entry.expired();
+                       }),
+        service_list_.end());
+    service_list_.emplace_back(service_ptr);
+  }
+  proto::RoleAttributes role_attr = attr_;
+  role_attr.set_service_name(service_name);
   auto service_id = common::GlobalData::RegisterService(service_name);
-  attr_.set_service_id(service_id);
+  role_attr.set_service_id(service_id);
   service_discovery::TopologyManager::Instance()->service_manager()->Join(
-      attr_, RoleType::ROLE_SERVER);
+      role_attr, RoleType::ROLE_SERVER);
   return service_ptr;
 }
 
@@ -108,12 +121,22 @@ auto NodeServiceImpl::CreateClient(const std::string& service_name) ->
       std::make_shared<Client<Request, Response>>(node_name_, service_name);
   RETURN_VAL_IF(!client_ptr->Init(), nullptr);
 
-  client_list_.emplace_back(client_ptr);
-  attr_.set_service_name(service_name);
+  {
+    std::lock_guard<std::mutex> lock(list_mutex_);
+    client_list_.erase(
+        std::remove_if(client_list_.begin(), client_list_.end(),
+                       [](const std::weak_ptr<ClientBase>& entry) {
+                         return entry.expired();
+                       }),
+        client_list_.end());
+    client_list_.emplace_back(client_ptr);
+  }
+  proto::RoleAttributes role_attr = attr_;
+  role_attr.set_service_name(service_name);
   auto service_id = common::GlobalData::RegisterService(service_name);
-  attr_.set_service_id(service_id);
+  role_attr.set_service_id(service_id);
   service_discovery::TopologyManager::Instance()->service_manager()->Join(
-      attr_, RoleType::ROLE_CLIENT);
+      role_attr, RoleType::ROLE_CLIENT);
   return client_ptr;
 }
 

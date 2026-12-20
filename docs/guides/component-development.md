@@ -122,7 +122,7 @@ cyber_launch start launch/hello/hello.launch
 For message-triggered components, use `Component<T...>` and the `components`
 section of the DAG instead of `timer_components`. The reader count and order
 must match the component's input types. The existing
-[common component example](../../examples/common_component_example/README.md)
+[common component example](../../examples/components/common_component_example/README.md)
 requires both example writers to publish before `Proc()` runs.
 
 ## Troubleshooting

@@ -166,26 +166,9 @@ cc_binary(
     ],
 )
 
-cc_binary(
+alias(
     name = "cyber_rt_benchmark_suite",
-    srcs = [
-        "benchmark_measurement_window.h",
-        "benchmark_rate_acceptance.h",
-        "benchmark_sequence_tracker.h",
-        "cyber_rt_benchmark_suite.cc",
-        "fanout_validation.h",
-    ],
-    data = [
-        ":benchmark_pub",
-        ":benchmark_roudi",
-        ":benchmark_sub",
-        "//cyber:cyber_conf",
-    ],
-    deps = [
-        "//cyber:cyber_core",
-        "//cyber/proto:unit_test_cc_proto",
-        "//cyber/transport/message:pod_message",
-    ],
+    actual = ":benchmark_monitor",
 )
 
 cc_test(

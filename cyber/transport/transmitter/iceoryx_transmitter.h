@@ -58,27 +58,29 @@ inline iox::popo::PublisherOptions BuildPublisherOptions(
   iox::popo::PublisherOptions options;
   const auto depth = static_cast<uint64_t>(
       std::max<int64_t>(1, attr.qos_profile().depth()));
-  options.historyCapacity = depth;
+  const bool transient_local =
+      attr.qos_profile().durability() ==
+      apollo::cyber::proto::QosDurabilityPolicy::DURABILITY_TRANSIENT_LOCAL;
+  options.historyCapacity = transient_local ? depth : 0;
   if (!common::GlobalData::Instance()->Config().has_transport_conf()) {
     options.subscriberTooSlowPolicy =
         iox::popo::ConsumerTooSlowPolicy::DISCARD_OLDEST_DATA;
     return options;
   }
-  switch (common::GlobalData::Instance()->Config().transport_conf()
-              .slow_consumer_policy()) {
-    case apollo::cyber::proto::DROP:
-      options.subscriberTooSlowPolicy =
-          iox::popo::ConsumerTooSlowPolicy::DISCARD_OLDEST_DATA;
-      break;
-    case apollo::cyber::proto::OVERWRITE:
-      options.subscriberTooSlowPolicy =
-          iox::popo::ConsumerTooSlowPolicy::DISCARD_OLDEST_DATA;
-      break;
-    default:
-      options.subscriberTooSlowPolicy =
-          iox::popo::ConsumerTooSlowPolicy::DISCARD_OLDEST_DATA;
-      break;
+  const auto policy = common::GlobalData::Instance()
+                          ->Config()
+                          .transport_conf()
+                          .slow_consumer_policy();
+  if (policy == apollo::cyber::proto::DROP) {
+    // Iceoryx does not offer discard-newest; log explicitly instead of a dead switch.
+    static std::once_flag warn_once;
+    std::call_once(warn_once, []() {
+      AWARN << "Iceoryx maps slow_consumer_policy=DROP to "
+               "DISCARD_OLDEST_DATA (discard-newest is unsupported)";
+    });
   }
+  options.subscriberTooSlowPolicy =
+      iox::popo::ConsumerTooSlowPolicy::DISCARD_OLDEST_DATA;
   return options;
 }
 
@@ -97,10 +99,11 @@ class IceoryxLoanAttachment : public LoanAttachment {
     return sample_ == nullptr ? 0 : sample_->get()->payload.size();
   }
 
-  bool Publish(std::size_t size) {
+  bool Publish(std::size_t size, const MessageInfo& msg_info) {
     if (published_ || sample_ == nullptr || size > capacity()) {
       return false;
     }
+    SetIceoryxChunkMessageInfo(msg_info, sample_->get());
     sample_->get()->payload_size = static_cast<uint32_t>(size);
     sample_->publish();
     sample_.reset();
@@ -133,39 +136,72 @@ class IceoryxTransmitter : public Transmitter<M> {
   void Disable() override { this->enabled_ = false; }
 
   bool Transmit(const MessagePtr& msg, const MessageInfo& msg_info) override {
-    (void)msg_info;
-    if (!this->enabled_ || msg == nullptr) {
+    if (!this->enabled_) {
+      this->RecordError(TransportError::kNotEnabled);
+      return false;
+    }
+    if (msg == nullptr) {
+      this->RecordError(TransportError::kInvalidArgument);
       return false;
     }
     if (!message::HasSerializer<M>::value) {
+      this->RecordError(TransportError::kUnsupported);
       return false;
     }
     const auto byte_size = message::ByteSize(*msg);
     if (byte_size < 0) {
+      this->RecordError(TransportError::kSerializationFailed);
       return false;
     }
     if (static_cast<std::size_t>(byte_size) > kIceoryxChunkPayloadCapacity) {
+      this->RecordError(TransportError::kPayloadTooLarge);
+      AWARN << "Iceoryx payload exceeds capacity: channel="
+            << this->attr_.channel_name() << " size=" << byte_size
+            << " max=" << kIceoryxChunkPayloadCapacity;
       return false;
     }
     TransportProfileRecorder::Instance()->Record(
         this->attr_.channel_id(), static_cast<std::size_t>(byte_size));
-    bool encoded = false;
-    auto result = publisher_.publishResultOf(
-        [&msg, &encoded](IceoryxByteChunk* chunk) {
-          encoded = EncodeMessageToIceoryxChunk(*msg, chunk);
-        });
-    return !result.has_error() && encoded;
+    MessageInfo wire_info = msg_info;
+    wire_info.set_channel_id(this->attr_.channel_id());
+    auto loan_result = publisher_.loan();
+    if (loan_result.has_error()) {
+      this->RecordError(TransportError::kPoolExhausted);
+      return false;
+    }
+    auto sample = std::move(loan_result).value();
+    SetIceoryxChunkMessageInfo(wire_info, sample.get());
+    if (!EncodeMessageToIceoryxChunk(*msg, sample.get())) {
+      // Sample drops unpublished when going out of scope.
+      this->RecordError(TransportError::kSerializationFailed);
+      return false;
+    }
+    sample.publish();
+    this->RecordError(TransportError::kOk);
+    return true;
   }
 
   bool IsLoanSupported() const override { return true; }
 
   bool Loan(std::size_t size, LoanedMessage<M>* loaned_msg) override {
-    if (!this->enabled_ || loaned_msg == nullptr ||
-        size > kIceoryxChunkPayloadCapacity) {
+    if (!this->enabled_) {
+      this->RecordError(TransportError::kNotEnabled);
+      return false;
+    }
+    if (loaned_msg == nullptr) {
+      this->RecordError(TransportError::kInvalidArgument);
+      return false;
+    }
+    if (size > kIceoryxChunkPayloadCapacity) {
+      this->RecordError(TransportError::kPayloadTooLarge);
+      AWARN << "Iceoryx loan exceeds capacity: channel="
+            << this->attr_.channel_name() << " size=" << size
+            << " max=" << kIceoryxChunkPayloadCapacity;
       return false;
     }
     auto loan_result = publisher_.loan();
     if (loan_result.has_error()) {
+      this->RecordError(TransportError::kPoolExhausted);
       return false;
     }
     auto sample = std::move(loan_result).value();
@@ -173,19 +209,33 @@ class IceoryxTransmitter : public Transmitter<M> {
         std::make_shared<IceoryxLoanAttachment>(std::move(sample));
     loaned_msg->SetBuffer(attachment->data(), attachment->capacity());
     loaned_msg->SetAttachment(attachment);
-    return loaned_msg->valid();
+    if (!loaned_msg->valid()) {
+      this->RecordError(TransportError::kPoolExhausted);
+      return false;
+    }
+    this->RecordError(TransportError::kOk);
+    return true;
   }
 
   bool Publish(LoanedMessage<M>&& loaned_msg) override {
     if (!loaned_msg.valid()) {
+      this->RecordError(TransportError::kInvalidArgument);
       return false;
     }
     auto attachment =
         std::dynamic_pointer_cast<IceoryxLoanAttachment>(loaned_msg.attachment_);
-    if (attachment == nullptr || !attachment->Publish(loaned_msg.size())) {
+    if (attachment == nullptr) {
+      this->RecordError(TransportError::kInvalidArgument);
+      return false;
+    }
+    MessageInfo info(this->id_, this->NextSeqNum());
+    info.set_channel_id(this->attr_.channel_id());
+    if (!attachment->Publish(loaned_msg.size(), info)) {
+      this->RecordError(TransportError::kPayloadTooLarge);
       return false;
     }
     loaned_msg.Reset();
+    this->RecordLoanSuccess(false);
     return true;
   }
 

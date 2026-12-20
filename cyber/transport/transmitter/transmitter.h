@@ -17,6 +17,7 @@
 #ifndef CYBER_TRANSPORT_TRANSMITTER_TRANSMITTER_H_
 #define CYBER_TRANSPORT_TRANSMITTER_TRANSMITTER_H_
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -24,7 +25,9 @@
 #include <utility>
 
 #include "cyber/event/perf_event_cache.h"
+#include "cyber/metrics/metrics.h"
 #include "cyber/transport/common/endpoint.h"
+#include "cyber/transport/common/transport_error.h"
 #include "cyber/transport/message/message_info.h"
 
 namespace apollo {
@@ -138,7 +141,16 @@ class Transmitter : public Endpoint {
   }
   virtual bool Publish(LoanedMessage<M>&& loaned_msg) {
     (void)loaned_msg;
+    RecordError(TransportError::kUnsupported);
     return false;
+  }
+
+  TransportError last_error() const {
+    return last_error_.load(std::memory_order_relaxed);
+  }
+
+  virtual void SetMetric(const std::shared_ptr<metrics::Endpoint>& metric) {
+    std::atomic_store_explicit(&metric_, metric, std::memory_order_release);
   }
 
   uint64_t NextSeqNum() { return ++seq_num_; }
@@ -146,8 +158,30 @@ class Transmitter : public Endpoint {
   uint64_t seq_num() const { return seq_num_; }
 
  protected:
+  void RecordError(TransportError error) {
+    last_error_.store(error, std::memory_order_relaxed);
+    if (error != TransportError::kOk) {
+      auto metric =
+          std::atomic_load_explicit(&metric_, std::memory_order_acquire);
+      if (metric) {
+        metric->RecordTransportError(error);
+      }
+    }
+  }
+
+  void RecordLoanSuccess(bool fallback_copy = false) {
+    last_error_.store(TransportError::kOk, std::memory_order_relaxed);
+    auto metric =
+        std::atomic_load_explicit(&metric_, std::memory_order_acquire);
+    if (metric) {
+      metric->RecordLoan(true, fallback_copy);
+    }
+  }
+
   uint64_t seq_num_;
   MessageInfo msg_info_;
+  std::atomic<TransportError> last_error_{TransportError::kOk};
+  std::shared_ptr<metrics::Endpoint> metric_;
 };
 
 template <typename M>

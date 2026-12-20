@@ -262,6 +262,54 @@ TEST(MetricsTest, RollingRateCrossesAlignedBoundaryAndExpires) {
   registry.Configure(Mode::Off);
 }
 
+TEST(MetricsTest, TransportErrorsZeroCopyGpuAndHealthAreExported) {
+  auto& registry = Registry::Instance();
+  registry.Configure(Mode::Basic);
+  auto writer = registry.RegisterWriter("/zc/errors", "node_zc");
+  ASSERT_TRUE(writer);
+  writer->RecordTransportError(TransportError::kPayloadTooLarge);
+  writer->RecordTransportError(TransportError::kUnsupported);
+  writer->RecordTransportError(TransportError::kOk);  // Ignored as non-error.
+  writer->RecordLoan(true, false);
+  writer->RecordLoan(true, true);
+  writer->RecordBorrow();
+  writer->RecordGpuQuarantine(2);
+  writer->RecordGpuFenceTimeout(1);
+  writer->RecordGpuConsumerLost(3);
+  writer->RecordGpuPublishRollback(4);
+  writer->SetHealth(ComponentHealth::kDegraded, 42);
+
+  const auto snap = writer->Snapshot(TimePoint(300s));
+  EXPECT_EQ(snap.transport_error_counts[static_cast<size_t>(
+                TransportError::kPayloadTooLarge)],
+            1U);
+  EXPECT_EQ(snap.transport_error_counts[static_cast<size_t>(
+                TransportError::kUnsupported)],
+            1U);
+  EXPECT_EQ(
+      snap.transport_error_counts[static_cast<size_t>(TransportError::kOk)],
+      0U);
+  EXPECT_EQ(snap.loan_ok_count, 2U);
+  EXPECT_EQ(snap.loan_fallback_copy_count, 1U);
+  EXPECT_EQ(snap.borrow_ok_count, 1U);
+  EXPECT_EQ(snap.gpu_quarantine_count, 2U);
+  EXPECT_EQ(snap.gpu_fence_timeout_count, 1U);
+  EXPECT_EQ(snap.gpu_consumer_lost_count, 3U);
+  EXPECT_EQ(snap.gpu_publish_rollback_count, 4U);
+  EXPECT_EQ(snap.health, ComponentHealth::kDegraded);
+  EXPECT_EQ(snap.health_code, 42U);
+  EXPECT_GT(snap.health_updated_unix_ns, 0U);
+
+  const auto json = registry.Snapshot(TimePoint(300s)).ToJson();
+  EXPECT_NE(json.find("\"payload_too_large\":1"), std::string::npos);
+  EXPECT_NE(json.find("\"unsupported\":1"), std::string::npos);
+  EXPECT_NE(json.find("\"loan_fallback_copy\":1"), std::string::npos);
+  EXPECT_NE(json.find("\"borrow_ok\":1"), std::string::npos);
+  EXPECT_NE(json.find("\"quarantine\":2"), std::string::npos);
+  EXPECT_NE(json.find("\"state\":\"degraded\",\"code\":42"), std::string::npos);
+  registry.Configure(Mode::Off);
+}
+
 TEST(MetricsTest, ConcurrentSnapshotsAndBoundedRegistration) {
   auto& registry = Registry::Instance();
   registry.Configure(Mode::Basic);

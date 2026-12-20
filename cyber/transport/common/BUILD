@@ -3,6 +3,14 @@ load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 package(default_visibility = ["//:internal"])
 
 cc_library(
+    name = "transport_error",
+    hdrs = ["transport_error.h"],
+    deps = [
+        "//cyber/metrics",
+    ],
+)
+
+cc_library(
     name = "endpoint",
     srcs = ["endpoint.cc"],
     hdrs = ["endpoint.h"],

@@ -32,7 +32,7 @@ the repository's `rules_cuda` toolchain and expects the CUDA toolkit at
 `/usr/local/cuda` (the path configured in `MODULE.bazel`):
 
 ```bash
-bazel build --config=cuda //examples:gpu_runtime
+bazel build --config=cuda //examples/gpu:gpu_runtime
 ```
 
 On a target configured for NvSci, use `--config=orin` instead; the target
@@ -43,8 +43,8 @@ incompatible in the default CPU build, so commands such as `bazel build
 Build and source the GPU product:
 
 ```bash
-bazel build --config=cuda //examples:gpu_runtime
-source bazel-bin/examples/gpu_runtime/bin/setup.bash
+bazel build --config=cuda //examples/gpu:gpu_runtime
+source bazel-bin/examples/gpu/gpu_runtime/bin/setup.bash
 ```
 
 ## Start the listener and talker

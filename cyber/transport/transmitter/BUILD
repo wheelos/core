@@ -47,7 +47,9 @@ cc_library(
     hdrs = ["transmitter.h"],
     deps = [
         "//cyber/event:perf_event_cache",
+        "//cyber/metrics",
         "//cyber/transport/common:endpoint",
+        "//cyber/transport/common:transport_error",
         "//cyber/transport/message:message_info",
     ],
 )

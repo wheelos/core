@@ -2,7 +2,7 @@
 set -euo pipefail
 
 OUTDIR="artifacts/memory-leak/$(date -u +%Y%m%dT%H%M%SZ)"
-TARGET="//examples:record"
+TARGET="//examples/cpp:record"
 RECORD_FILE=""
 MODE="uring_stream"
 MAX_CHUNKS="1"
@@ -45,9 +45,9 @@ if [ -n "${RECORD_FILE}" ]; then
   )
 else
   case "${TARGET}" in
-    //examples:record)
+    //examples/cpp:record)
     bazel build --config=ci "${TARGET}" >/dev/null
-    COMMAND=("${REPO_ROOT}/bazel-bin/examples/record" "${OUTDIR}/leak.record")
+    COMMAND=("${REPO_ROOT}/bazel-bin/examples/cpp/record" "${OUTDIR}/leak.record")
     ;;
     *) echo "Unsupported target: ${TARGET}" >&2; exit 2 ;;
   esac

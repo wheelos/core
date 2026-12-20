@@ -14,7 +14,10 @@
  * limitations under the License.
  *****************************************************************************/
 
+#include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -83,16 +86,22 @@ TEST_F(ShmTransceiverTest, enable_and_disable) {
   // repeated call
   transmitter_a_->Enable();
 
+  std::mutex mutex;
+  std::condition_variable cv;
   std::vector<proto::UnitTest> msgs;
   RoleAttributes attr;
   attr.set_channel_name(channel_name_);
   attr.set_channel_id(common::Hash(channel_name_));
   ReceiverPtr receiver = std::make_shared<ShmReceiver<proto::UnitTest>>(
-      attr, [&msgs](const std::shared_ptr<proto::UnitTest>& msg,
-                    const MessageInfo& msg_info, const RoleAttributes& attr) {
+      attr, [&](const std::shared_ptr<proto::UnitTest>& msg,
+                const MessageInfo& msg_info, const RoleAttributes& attr) {
         (void)msg_info;
         (void)attr;
-        msgs.emplace_back(*msg);
+        {
+          std::lock_guard<std::mutex> lock(mutex);
+          msgs.emplace_back(*msg);
+        }
+        cv.notify_all();
       });
 
   receiver->Enable();
@@ -107,17 +116,24 @@ TEST_F(ShmTransceiverTest, enable_and_disable) {
   msg->set_class_name("ShmTransceiverTest");
   msg->set_case_name("enable_and_disable");
 
+  auto wait_for_count = [&](size_t expected) {
+    std::unique_lock<std::mutex> lock(mutex);
+    return cv.wait_for(lock, std::chrono::seconds(2),
+                       [&]() { return msgs.size() == expected; });
+  };
+
   EXPECT_TRUE(transmitter_a_->Transmit(msg));
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(msgs.size(), 1);
+  EXPECT_TRUE(wait_for_count(1));
 
   EXPECT_TRUE(transmitter_b_->Transmit(msg));
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(msgs.size(), 2);
+  EXPECT_TRUE(wait_for_count(2));
 
-  for (auto& item : msgs) {
-    EXPECT_EQ(item.class_name(), "ShmTransceiverTest");
-    EXPECT_EQ(item.case_name(), "enable_and_disable");
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (auto& item : msgs) {
+      EXPECT_EQ(item.class_name(), "ShmTransceiverTest");
+      EXPECT_EQ(item.case_name(), "enable_and_disable");
+    }
   }
 
   transmitter_b_->Disable(receiver->attributes());
@@ -129,24 +145,38 @@ TEST_F(ShmTransceiverTest, enable_and_disable) {
   receiver->Disable();
   receiver->Enable(transmitter_b_attr);
 
-  msgs.clear();
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    msgs.clear();
+  }
   EXPECT_TRUE(transmitter_a_->Transmit(msg));
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(msgs.size(), 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    EXPECT_EQ(msgs.size(), 0);
+  }
 
   EXPECT_TRUE(transmitter_b_->Transmit(msg));
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(msgs.size(), 1);
-  for (auto& item : msgs) {
-    EXPECT_EQ(item.class_name(), "ShmTransceiverTest");
-    EXPECT_EQ(item.case_name(), "enable_and_disable");
+  EXPECT_TRUE(wait_for_count(1));
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (auto& item : msgs) {
+      EXPECT_EQ(item.class_name(), "ShmTransceiverTest");
+      EXPECT_EQ(item.case_name(), "enable_and_disable");
+    }
   }
 
   receiver->Disable(transmitter_b_attr);
-  msgs.clear();
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    msgs.clear();
+  }
   EXPECT_TRUE(transmitter_b_->Transmit(msg));
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  EXPECT_EQ(msgs.size(), 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    EXPECT_EQ(msgs.size(), 0);
+  }
 }
 
 }  // namespace transport

@@ -7,7 +7,9 @@ WheelOS builds application runtimes with two Bazel declarations:
 
 Neither declaration starts a process.
 
-The `//:robot` and `//:core` targets use these declarations. Module
+The `//:core` target uses these declarations (combining Core tools and CPU
+examples for development; `//:core_deb` packages a private tools-only runtime
+without examples). Module
 repositories contribute their own files; product repositories choose modules,
 configuration, and versions. Neither declaration is a command users run.
 
@@ -91,7 +93,7 @@ the process working directory.
 The target produces a directory containing:
 
 ```text
-bazel-bin/robot/
+bazel-bin/core/
 ├── bin/
 ├── lib/
 ├── conf/
@@ -103,9 +105,9 @@ bazel-bin/robot/
 For a product in this checkout, build and run it with:
 
 ```bash
-bazel build //:robot
-source bazel-bin/robot/bin/setup.bash
-cyber_launch start launch/robot/robot.launch
+bazel build //:core
+source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
+cyber_launch start launch/timer_component_example/timer.launch
 ```
 
 For one DAG:
@@ -161,7 +163,7 @@ directory or to the file containing the reference:
    `PATH`, `LD_LIBRARY_PATH`, and `PYTHONPATH`. A native executable can infer
    the root from `/proc/self/exe` when it lives in `bin/` or `bin/<module>/` and the root has
    `conf/cyber.pb.conf`; `cyber_launch` requires the environment to be sourced.
-2. `cyber_launch start launch/robot/robot.launch` resolves and parses the
+2. `cyber_launch start launch/timer_component_example/timer.launch` resolves and parses the
    Launch XML, groups library modules by process, and starts `mainboard` with
    their `dag_conf` entries. A bare Launch filename is looked up under
    `launch/`.

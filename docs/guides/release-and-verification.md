@@ -37,7 +37,7 @@ python3 scripts/testing/container_test.py package
 python3 scripts/testing/container_test.py e2e
 ```
 
-`docker/test.dockerfile` supplies Ubuntu 22.04 runtime and test build targets.
+`docker/Dockerfile` supplies Ubuntu 22.04 runtime and test build targets.
 The test builder pins Bazel from `.bazelversion` and verifies it before running.
 Containers use the invoking UID/GID, private IPC, 1 GiB shared memory, unlimited
 memlock and relaxed seccomp for io_uring, without privileged mode or host

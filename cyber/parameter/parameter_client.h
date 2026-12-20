@@ -17,6 +17,7 @@
 #ifndef CYBER_PARAMETER_PARAMETER_CLIENT_H_
 #define CYBER_PARAMETER_PARAMETER_CLIENT_H_
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -63,7 +64,10 @@ class ParameterClient {
    * @return true
    * @return false call service fail or timeout
    */
-  bool GetParameter(const std::string& param_name, Parameter* parameter);
+  bool GetParameter(
+      const std::string& param_name, Parameter* parameter,
+      const std::chrono::milliseconds& timeout_ms =
+          std::chrono::milliseconds(5000));
 
   /**
    * @brief Set the Parameter object
@@ -74,7 +78,9 @@ class ParameterClient {
    *               2. parameter not exists
    *               The corresponding log will be recorded at the same time
    */
-  bool SetParameter(const Parameter& parameter);
+  bool SetParameter(const Parameter& parameter,
+                    const std::chrono::milliseconds& timeout_ms =
+                        std::chrono::milliseconds(5000));
 
   /**
    * @brief Get all the Parameter objects
@@ -83,7 +89,9 @@ class ParameterClient {
    * @return true
    * @return false call service fail or timeout
    */
-  bool ListParameters(std::vector<Parameter>* parameters);
+  bool ListParameters(std::vector<Parameter>* parameters,
+                      const std::chrono::milliseconds& timeout_ms =
+                          std::chrono::milliseconds(5000));
 
  private:
   std::shared_ptr<Node> node_;

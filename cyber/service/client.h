@@ -93,6 +93,12 @@ class Client : public ClientBase {
    * @param timeout_s request timeout, if timeout, response will be empty
    * @return SharedResponse result of this request
    */
+  SharedResponse SendRequest(SharedRequest request,
+                             const std::chrono::milliseconds& timeout_ms);
+
+  SharedResponse SendRequest(const Request& request,
+                             const std::chrono::milliseconds& timeout_ms);
+
   SharedResponse SendRequest(
       SharedRequest request,
       const std::chrono::seconds& timeout_s = std::chrono::seconds(5));
@@ -250,8 +256,8 @@ bool Client<Request, Response>::Init() {
 
 template <typename Request, typename Response>
 typename Client<Request, Response>::SharedResponse
-Client<Request, Response>::SendRequest(SharedRequest request,
-                                       const std::chrono::seconds& timeout_s) {
+Client<Request, Response>::SendRequest(
+    SharedRequest request, const std::chrono::milliseconds& timeout_ms) {
   if (!IsInit()) {
     return nullptr;
   }
@@ -262,7 +268,7 @@ Client<Request, Response>::SendRequest(SharedRequest request,
   if (!future.valid()) {
     return nullptr;
   }
-  auto status = future.wait_for(timeout_s);
+  auto status = future.wait_for(timeout_ms);
   if (status == std::future_status::ready) {
     return future.get();
   } else {
@@ -273,13 +279,31 @@ Client<Request, Response>::SendRequest(SharedRequest request,
 
 template <typename Request, typename Response>
 typename Client<Request, Response>::SharedResponse
-Client<Request, Response>::SendRequest(const Request& request,
-                                       const std::chrono::seconds& timeout_s) {
+Client<Request, Response>::SendRequest(
+    const Request& request, const std::chrono::milliseconds& timeout_ms) {
   if (!IsInit()) {
     return nullptr;
   }
   auto request_ptr = std::make_shared<const Request>(request);
-  return SendRequest(request_ptr, timeout_s);
+  return SendRequest(request_ptr, timeout_ms);
+}
+
+template <typename Request, typename Response>
+typename Client<Request, Response>::SharedResponse
+Client<Request, Response>::SendRequest(SharedRequest request,
+                                       const std::chrono::seconds& timeout_s) {
+  return SendRequest(
+      std::move(request),
+      std::chrono::duration_cast<std::chrono::milliseconds>(timeout_s));
+}
+
+template <typename Request, typename Response>
+typename Client<Request, Response>::SharedResponse
+Client<Request, Response>::SendRequest(const Request& request,
+                                       const std::chrono::seconds& timeout_s) {
+  return SendRequest(
+      request,
+      std::chrono::duration_cast<std::chrono::milliseconds>(timeout_s));
 }
 
 template <typename Request, typename Response>

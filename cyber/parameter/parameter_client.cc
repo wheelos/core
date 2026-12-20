@@ -35,11 +35,16 @@ ParameterClient::ParameterClient(const std::shared_ptr<Node>& node,
       FixParameterServiceName(service_node_name, LIST_PARAMETERS_SERVICE_NAME));
 }
 
-bool ParameterClient::GetParameter(const std::string& param_name,
-                                   Parameter* parameter) {
+bool ParameterClient::GetParameter(
+    const std::string& param_name, Parameter* parameter,
+    const std::chrono::milliseconds& timeout_ms) {
+  if (parameter == nullptr) {
+    AERROR << "GetParameter output pointer is null.";
+    return false;
+  }
   auto request = std::make_shared<ParamName>();
   request->set_value(param_name);
-  auto response = get_parameter_client_->SendRequest(request);
+  auto response = get_parameter_client_->SendRequest(request, timeout_ms);
   if (response == nullptr) {
     AERROR << "Call " << get_parameter_client_->ServiceName() << " failed";
     return false;
@@ -52,9 +57,10 @@ bool ParameterClient::GetParameter(const std::string& param_name,
   return true;
 }
 
-bool ParameterClient::SetParameter(const Parameter& parameter) {
+bool ParameterClient::SetParameter(
+    const Parameter& parameter, const std::chrono::milliseconds& timeout_ms) {
   auto request = std::make_shared<Param>(parameter.ToProtoParam());
-  auto response = set_parameter_client_->SendRequest(request);
+  auto response = set_parameter_client_->SendRequest(request, timeout_ms);
   if (response == nullptr) {
     AERROR << "Call " << set_parameter_client_->ServiceName() << " failed";
     return false;
@@ -62,14 +68,22 @@ bool ParameterClient::SetParameter(const Parameter& parameter) {
   return response->value();
 }
 
-bool ParameterClient::ListParameters(std::vector<Parameter>* parameters) {
+bool ParameterClient::ListParameters(
+    std::vector<Parameter>* parameters,
+    const std::chrono::milliseconds& timeout_ms) {
+  if (parameters == nullptr) {
+    AERROR << "ListParameters output pointer is null.";
+    return false;
+  }
   auto request = std::make_shared<NodeName>();
   request->set_value(node_->Name());
-  auto response = list_parameters_client_->SendRequest(request);
+  auto response = list_parameters_client_->SendRequest(request, timeout_ms);
   if (response == nullptr) {
     AERROR << "Call " << list_parameters_client_->ServiceName() << " failed";
     return false;
   }
+  parameters->clear();
+  parameters->reserve(response->param_size());
   for (auto& param : response->param()) {
     Parameter parameter;
     parameter.FromProtoParam(param);

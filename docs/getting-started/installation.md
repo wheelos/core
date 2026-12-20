@@ -37,4 +37,4 @@ access or use the repository's vendor/offline build flow.
 - [Quick start](quickstart.md)
 - [Deployment options](../guides/build-and-run.md)
 - [Secondary development and integration](../guides/secondary-development.md)
-- [Common component example](../../examples/common_component_example/README.md)
+- [Common component example](../../examples/components/common_component_example/README.md)

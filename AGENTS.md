@@ -11,7 +11,9 @@
 
 ## Commands
 
-- Default build: `bash scripts/build.sh`
+- Dev runtime (Core tools + CPU examples): `bazel build //:core`
+- Library-only check: `bazel build //cyber`
+- Core package (tools-only, no examples): `bazel build --config=release //:core_deb`
 - Message tests: `bazel test //cyber/message/...`
 - CI baseline: `bash scripts/release/ubuntu2204_baseline.sh`
 - C++/BUILD checks: `bash scripts/lint/lint.sh --cpp`

@@ -46,5 +46,5 @@ targets.
 - `cyber/mainboard/`
 - `cyber/proto/component_conf.proto`
 - `cyber/proto/dag_conf.proto`
-- `examples/common_component_example/`
-- `examples/timer_component_example/`
+- `examples/components/common_component_example/`
+- `examples/components/timer_component_example/`

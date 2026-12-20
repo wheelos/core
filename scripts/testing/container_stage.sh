@@ -50,7 +50,7 @@ case "$1" in
       --build_event_json_file=/results/bazel-events.json
     ;;
   package)
-    bazel test --config=ci //examples:runtime_delivery_test --nocache_test_results
+    bazel test --config=ci //examples/tests:runtime_delivery_test --nocache_test_results
     publish_args=()
     if [ "${PUBLISH_RELEASE:-false}" = true ]; then
       publish_args+=(--publish)

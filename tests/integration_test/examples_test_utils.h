@@ -60,6 +60,7 @@ inline ReaderConfig MakeReaderConfig(const std::string& channel_name,
   return config;
 }
 
+// Intentionally embeds '\0' bytes to guard the Fast CDR binary-string patch.
 inline std::string MakePayload(size_t size, uint8_t seed) {
   std::string payload(size, '\0');
   for (size_t i = 0; i < size; ++i) {

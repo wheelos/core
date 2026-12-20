@@ -3,7 +3,11 @@ set -euo pipefail
 
 DEB=""
 BUILD_CONFIG=""
-DISTDIR="${DISTDIR:-/tmp/cache/}"
+if [ -d /cache/distdir ]; then
+  DISTDIR="${DISTDIR:-/cache/distdir}"
+else
+  DISTDIR="${DISTDIR:-/tmp/cache/}"
+fi
 WORKDIR=""
 
 while [ "$#" -gt 0 ]; do

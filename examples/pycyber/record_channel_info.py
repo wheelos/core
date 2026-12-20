@@ -41,11 +41,10 @@ def print_channel_info(file_path):
     print("chunk_number: %d" % header.chunk_number)
     print("channel count: %d" % len(channels))
     print("-" * 40)
-    count = 0
     for channel in channels:
         desc = freader.get_protodesc(channel)
-        count += 1
-        print("Channel: %s, count: %d, desc size: %d" % (channel, count, len(desc)))
+        msg_count = freader.get_messagenumber(channel)
+        print("Channel: %s, count: %d, desc size: %d" % (channel, msg_count, len(desc)))
         # print(desc)
     print("++++++++++++Finish Channel Info Statistics++++++++++++++\n")
 
@@ -53,7 +52,7 @@ def print_channel_info(file_path):
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Usage: %s record_file" % sys.argv[0])
-        sys.exit(0)
+        sys.exit(1)
 
     cyber.init()
     print_channel_info(sys.argv[1])

@@ -61,24 +61,27 @@ inline iox::popo::SubscriberOptions BuildSubscriberOptions(
   iox::popo::SubscriberOptions options;
   const auto depth = static_cast<uint64_t>(
       std::max<int64_t>(1, attr.qos_profile().depth()));
+  const bool transient_local =
+      attr.qos_profile().durability() ==
+      apollo::cyber::proto::QosDurabilityPolicy::DURABILITY_TRANSIENT_LOCAL;
   options.queueCapacity = depth;
-  options.historyRequest = depth;
+  options.historyRequest = transient_local ? depth : 0;
   if (!common::GlobalData::Instance()->Config().has_transport_conf()) {
     options.queueFullPolicy = iox::popo::QueueFullPolicy::DISCARD_OLDEST_DATA;
     return options;
   }
-  switch (common::GlobalData::Instance()->Config().transport_conf()
-              .slow_consumer_policy()) {
-    case apollo::cyber::proto::DROP:
-      options.queueFullPolicy = iox::popo::QueueFullPolicy::DISCARD_OLDEST_DATA;
-      break;
-    case apollo::cyber::proto::OVERWRITE:
-      options.queueFullPolicy = iox::popo::QueueFullPolicy::DISCARD_OLDEST_DATA;
-      break;
-    default:
-      options.queueFullPolicy = iox::popo::QueueFullPolicy::DISCARD_OLDEST_DATA;
-      break;
+  const auto policy = common::GlobalData::Instance()
+                          ->Config()
+                          .transport_conf()
+                          .slow_consumer_policy();
+  if (policy == apollo::cyber::proto::DROP) {
+    static std::once_flag warn_once;
+    std::call_once(warn_once, []() {
+      AWARN << "Iceoryx maps slow_consumer_policy=DROP to "
+               "DISCARD_OLDEST_DATA (discard-newest is unsupported)";
+    });
   }
+  options.queueFullPolicy = iox::popo::QueueFullPolicy::DISCARD_OLDEST_DATA;
   return options;
 }
 
@@ -168,6 +171,7 @@ class IceoryxReceiver : public Receiver<M> {
           received = false;
           subscriber->take().and_then([&](auto& sample) {
             auto msg = std::make_shared<M>();
+            MessageInfo msg_info;
             if constexpr (std::is_same<M, PodMessage>::value) {
               using SampleType = std::decay_t<decltype(sample)>;
               struct SampleOwner {
@@ -181,16 +185,18 @@ class IceoryxReceiver : public Receiver<M> {
               };
               auto sample_owner = std::make_shared<SampleOwner>(
                   subscriber, std::move(sample));
+              GetIceoryxChunkMessageInfo(*sample_owner->sample.get(), &msg_info);
               if (!DecodeMessageFromIceoryxChunk(*sample_owner->sample.get(),
                                                  sample_owner, msg.get())) {
                 return;
               }
             } else {
+              GetIceoryxChunkMessageInfo(*sample, &msg_info);
               if (!DecodeMessageFromIceoryxChunk(*sample, msg.get())) {
                 return;
               }
             }
-            this->OnNewMessage(msg, MessageInfo());
+            this->OnNewMessage(msg, msg_info);
             received = true;
           }).or_else([&](auto&) {
             received = false;

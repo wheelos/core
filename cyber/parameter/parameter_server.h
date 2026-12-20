@@ -17,6 +17,7 @@
 #ifndef CYBER_PARAMETER_PARAMETER_SERVER_H_
 #define CYBER_PARAMETER_PARAMETER_SERVER_H_
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -48,6 +49,8 @@ class ParameterServer {
   using ParamName = apollo::cyber::proto::ParamName;
   using BoolResult = apollo::cyber::proto::BoolResult;
   using Params = apollo::cyber::proto::Params;
+  using Validator = std::function<bool(const Parameter&)>;
+  using ChangeCallback = std::function<void(const Parameter&)>;
   /**
    * @brief Construct a new ParameterServer object
    *
@@ -56,11 +59,26 @@ class ParameterServer {
   explicit ParameterServer(const std::shared_ptr<Node>& node);
 
   /**
+   * @brief Register a validator that rejects invalid updates atomically.
+   */
+  void SetValidator(Validator validator);
+
+  /**
+   * @brief Register a callback invoked outside the lock after updates commit.
+   */
+  void AddChangeCallback(ChangeCallback callback);
+
+  /**
    * @brief Set the Parameter object
    *
    * @param parmeter parameter to be set
    */
   void SetParameter(const Parameter& parmeter);
+
+  /**
+   * @brief Validate and atomically set a parameter; returns false if rejected.
+   */
+  bool TrySetParameter(const Parameter& parameter);
 
   /**
    * @brief Get the Parameter object
@@ -87,6 +105,8 @@ class ParameterServer {
 
   std::mutex param_map_mutex_;
   std::unordered_map<std::string, Param> param_map_;
+  Validator validator_;
+  std::vector<ChangeCallback> change_callbacks_;
 };
 
 }  // namespace cyber

@@ -35,6 +35,24 @@ namespace apollo {
 namespace cyber {
 namespace transport {
 
+template <typename T>
+bool WaitForSize(std::mutex* mtx, const std::vector<T>& msgs, size_t expected,
+                 std::chrono::milliseconds timeout =
+                     std::chrono::milliseconds(2000)) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline) {
+    {
+      std::lock_guard<std::mutex> lock(*mtx);
+      if (msgs.size() >= expected) {
+        return true;
+      }
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  std::lock_guard<std::mutex> lock(*mtx);
+  return msgs.size() >= expected;
+}
+
 class HybridTransmitterTestPeer {
  public:
   template <typename M>
@@ -260,10 +278,12 @@ TEST_F(HybridTransceiverTest, enable_and_disable_with_param_no_relation) {
   receiver_b->Enable(transmitter_a_->attributes());
 
   transmitter_a_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  EXPECT_EQ(msgs.size(), 0);
-
-  msgs.clear();
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    EXPECT_EQ(msgs.size(), 0);
+    msgs.clear();
+  }
   transmitter_a_->Disable(receiver_a->attributes());
   transmitter_a_->Disable(receiver_b->attributes());
   receiver_a->Disable(transmitter_a_->attributes());
@@ -319,14 +339,16 @@ TEST_F(HybridTransceiverTest, enable_and_disable_with_param_same_process) {
   receiver_b->Enable(transmitter_a_->attributes());
 
   transmitter_a_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  EXPECT_EQ(msgs.size(), 2);
-  for (auto& item : msgs) {
-    EXPECT_EQ(item.class_name(), class_name);
-    EXPECT_EQ(item.case_name(), case_name);
+  ASSERT_TRUE(WaitForSize(&mtx, msgs, 2));
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    EXPECT_EQ(msgs.size(), 2);
+    for (auto& item : msgs) {
+      EXPECT_EQ(item.class_name(), class_name);
+      EXPECT_EQ(item.case_name(), case_name);
+    }
+    msgs.clear();
   }
-
-  msgs.clear();
   transmitter_a_->Disable(receiver_a->attributes());
   transmitter_a_->Disable(receiver_b->attributes());
   receiver_a->Disable(transmitter_a_->attributes());
@@ -335,8 +357,9 @@ TEST_F(HybridTransceiverTest, enable_and_disable_with_param_same_process) {
   receiver_b->Disable(transmitter_a_->attributes());
 
   transmitter_a_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
+  std::lock_guard<std::mutex> lock(mtx);
   EXPECT_EQ(msgs.size(), 0);
 }
 
@@ -537,23 +560,26 @@ TEST_F(HybridTransceiverTest,
 
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   transmitter_b_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  // 1 from receiver_b, 1 from receiver_a
-  EXPECT_EQ(msgs.size(), 2);
-  for (auto& item : msgs) {
-    EXPECT_EQ(item.class_name(), class_name);
-    EXPECT_EQ(item.case_name(), case_name);
+  ASSERT_TRUE(WaitForSize(&mtx, msgs, 2));
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    // 1 from receiver_b, 1 from receiver_a
+    EXPECT_EQ(msgs.size(), 2);
+    for (auto& item : msgs) {
+      EXPECT_EQ(item.class_name(), class_name);
+      EXPECT_EQ(item.case_name(), case_name);
+    }
+    msgs.clear();
   }
-
-  msgs.clear();
   transmitter_b_->Disable(receiver_a->attributes());
   transmitter_b_->Disable(receiver_b->attributes());
   receiver_a->Disable(transmitter_b_->attributes());
   receiver_b->Disable(transmitter_b_->attributes());
 
   transmitter_b_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
+  std::lock_guard<std::mutex> lock(mtx);
   EXPECT_EQ(msgs.size(), 0);
 }
 
@@ -602,20 +628,23 @@ TEST_F(HybridTransceiverTest, enable_and_disable_with_param_diff_host) {
 
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   transmitter_b_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  // 1 from receiver_b, 1 from receiver_a
-  EXPECT_EQ(msgs.size(), 2);
-  for (auto& item : msgs) {
-    EXPECT_EQ(item.class_name(), class_name);
-    EXPECT_EQ(item.case_name(), case_name);
+  ASSERT_TRUE(WaitForSize(&mtx, msgs, 2));
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    // 1 from receiver_b, 1 from receiver_a
+    EXPECT_EQ(msgs.size(), 2);
+    for (auto& item : msgs) {
+      EXPECT_EQ(item.class_name(), class_name);
+      EXPECT_EQ(item.case_name(), case_name);
+    }
+    msgs.clear();
   }
-
-  msgs.clear();
   transmitter_b_->Disable(receiver_a->attributes());
   transmitter_b_->Disable(receiver_b->attributes());
   transmitter_b_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
+  std::lock_guard<std::mutex> lock(mtx);
   EXPECT_EQ(msgs.size(), 0);
 }
 
@@ -675,21 +704,24 @@ TEST_F(HybridTransceiverTest,
   diff_host_receiver->Enable(transmitter_a_->attributes());
 
   transmitter_a_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  EXPECT_EQ(msgs.size(), 2);
-  for (auto& item : msgs) {
-    EXPECT_EQ(item.class_name(), class_name);
-    EXPECT_EQ(item.case_name(), class_name);
+  ASSERT_TRUE(WaitForSize(&mtx, msgs, 2));
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    EXPECT_EQ(msgs.size(), 2);
+    for (auto& item : msgs) {
+      EXPECT_EQ(item.class_name(), class_name);
+      EXPECT_EQ(item.case_name(), class_name);
+    }
+    msgs.clear();
   }
-
-  msgs.clear();
   transmitter_a_->Disable(same_proc_receiver->attributes());
   transmitter_a_->Disable(diff_host_receiver->attributes());
   same_proc_receiver->Disable(transmitter_a_->attributes());
   diff_host_receiver->Disable(transmitter_a_->attributes());
 
   transmitter_a_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  std::lock_guard<std::mutex> lock(mtx);
   EXPECT_EQ(msgs.size(), 0);
 }
 
@@ -751,21 +783,24 @@ TEST_F(HybridTransceiverTest,
   diff_host_receiver->Enable(transmitter_b_->attributes());
 
   transmitter_b_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
-  EXPECT_EQ(msgs.size(), 2);
-  for (auto& item : msgs) {
-    EXPECT_EQ(item.class_name(), class_name);
-    EXPECT_EQ(item.case_name(), class_name);
+  ASSERT_TRUE(WaitForSize(&mtx, msgs, 2));
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    EXPECT_EQ(msgs.size(), 2);
+    for (auto& item : msgs) {
+      EXPECT_EQ(item.class_name(), class_name);
+      EXPECT_EQ(item.case_name(), class_name);
+    }
+    msgs.clear();
   }
-
-  msgs.clear();
   transmitter_b_->Disable(same_host_receiver->attributes());
   transmitter_b_->Disable(diff_host_receiver->attributes());
   same_host_receiver->Disable(transmitter_b_->attributes());
   diff_host_receiver->Disable(transmitter_b_->attributes());
 
   transmitter_b_->Transmit(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  std::lock_guard<std::mutex> lock(mtx);
   EXPECT_EQ(msgs.size(), 0);
 }
 

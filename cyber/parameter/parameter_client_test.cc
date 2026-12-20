@@ -108,6 +108,26 @@ TEST_F(ParameterClientTest, list_parameter) {
   ASSERT_EQ(1, parameters.size());
   EXPECT_EQ("int", parameters[0].Name());
   EXPECT_EQ(1, parameters[0].AsInt64());
+
+  // Repeated ListParameters must replace rather than append duplicates.
+  ASSERT_TRUE(pc_->ListParameters(&parameters));
+  EXPECT_EQ(1U, parameters.size());
+}
+
+TEST_F(ParameterClientTest, null_output_and_subsecond_timeout) {
+  EXPECT_FALSE(pc_->GetParameter("int", nullptr));
+  EXPECT_FALSE(pc_->ListParameters(nullptr));
+
+  auto missing_client_node = std::shared_ptr<Node>(
+      CreateNode("missing_param_client_timeout").release());
+  ParameterClient missing_client(missing_client_node, "no_such_param_server");
+  Parameter param;
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_FALSE(
+      missing_client.GetParameter("int", &param, std::chrono::milliseconds(150)));
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now() - start);
+  EXPECT_LT(elapsed.count(), 1000);
 }
 
 }  // namespace cyber

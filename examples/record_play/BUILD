@@ -6,8 +6,6 @@ package(default_visibility = ["//visibility:public"])
 runtime_module(
     name = "native_module",
     executables = [
-        ":pod_image_publisher",
-        ":pod_image_subscriber",
         ":record_play_channels_dump",
         ":record_play_example",
         ":record_play_tool_example",
@@ -61,26 +59,6 @@ cc_binary(
     srcs = ["record_play_channels_dump.cc"],
     deps = [
         "//cyber/record:record_reader",
-    ],
-)
-
-cc_binary(
-    name = "pod_image_publisher",
-    srcs = ["pod_image_publisher.cc"],
-    deps = [
-        "//cyber",
-        "//cyber:init",
-        "//cyber/transport/message:pod_message",
-    ],
-)
-
-cc_binary(
-    name = "pod_image_subscriber",
-    srcs = ["pod_image_subscriber.cc"],
-    deps = [
-        "//cyber",
-        "//cyber:init",
-        "//cyber/transport/message:pod_message",
     ],
 )
 

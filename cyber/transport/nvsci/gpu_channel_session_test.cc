@@ -361,6 +361,67 @@ TEST(GpuChannelSessionTest, ConsumerUnregisterQuarantinesInFlightSlot) {
   EXPECT_EQ(pool->GetSlotState(0), SlotState::FREE);
 }
 
+TEST(GpuChannelSessionTest, ExportsErrorsStatsAndMetrics) {
+  metrics::Registry::Instance().Configure(metrics::Mode::Basic);
+  auto metric =
+      metrics::Registry::Instance().RegisterWriter("/gpu/stats", "gpu_node");
+  ASSERT_TRUE(metric);
+
+  NvSciBufPoolConfig config;
+  config.slot_count = 1;
+  config.slot_size = 1024;
+  auto pool = std::make_shared<NvSciBufPool>(config);
+  ASSERT_TRUE(pool->Initialize());
+  auto sync_engine = std::make_shared<NvSciSyncEngine>(31);
+  GpuChannelSession session(2001, pool, sync_engine);
+  session.AttachMetrics(metric);
+
+  // Pool exhaustion on second acquire.
+  const int slot = session.AcquireSlot();
+  ASSERT_EQ(slot, 0);
+  EXPECT_EQ(session.AcquireSlot(), -1);
+  EXPECT_EQ(session.last_error(), metrics::TransportError::kPoolExhausted);
+
+  // require_consumer rejects publish cleanly.
+  GpuTransportPacket packet;
+  const auto prefence = sync_engine->GenerateSignalFence(nullptr);
+  EXPECT_FALSE(session.OnPublish(slot, prefence, &packet, true));
+  EXPECT_EQ(session.last_error(), metrics::TransportError::kNoConsumer);
+
+  // Register consumer, publish, cancel publish.
+  session.RegisterConsumer(901);
+  ASSERT_TRUE(session.OnPublish(slot, prefence, &packet, true));
+  EXPECT_TRUE(session.CancelPublish(slot, packet.seq_num));
+  // Mark the rollback fence signaled before re-acquiring the slot.
+  sync_engine->MarkFenceCompleted(prefence.fence_id);
+
+  // Unregister consumer while in-flight triggers quarantine + consumer_lost.
+  const int slot2 = session.AcquireSlot();
+  ASSERT_EQ(slot2, 0);
+  ASSERT_TRUE(session.OnPublish(slot2, prefence, &packet, true));
+  session.UnregisterConsumer(901);
+
+  const auto stats = session.GetStats();
+  EXPECT_EQ(stats.no_consumer_drops, 1U);
+  EXPECT_EQ(stats.pool_exhausted_events, 1U);
+  EXPECT_EQ(stats.cancel_rollbacks, 1U);
+  EXPECT_EQ(stats.consumer_lost_events, 1U);
+  EXPECT_EQ(stats.quarantined_events, 1U);
+  EXPECT_EQ(stats.quarantined_slots, 1U);
+
+  const auto snap = metric->Snapshot();
+  EXPECT_EQ(snap.transport_error_counts[static_cast<size_t>(
+                metrics::TransportError::kNoConsumer)],
+            1U);
+  EXPECT_EQ(snap.transport_error_counts[static_cast<size_t>(
+                metrics::TransportError::kPoolExhausted)],
+            1U);
+  EXPECT_EQ(snap.gpu_publish_rollback_count, 1U);
+  EXPECT_EQ(snap.gpu_consumer_lost_count, 1U);
+  EXPECT_EQ(snap.gpu_quarantine_count, 1U);
+  metrics::Registry::Instance().Configure(metrics::Mode::Off);
+}
+
 }  // namespace transport
 }  // namespace cyber
 }  // namespace apollo

@@ -30,8 +30,9 @@ ParameterServer::ParameterServer(const std::shared_ptr<Node>& node)
       [this](const std::shared_ptr<ParamName>& request,
              std::shared_ptr<Param>& response) {
         std::lock_guard<std::mutex> lock(param_map_mutex_);
-        if (param_map_.find(request->value()) != param_map_.end()) {
-          response->CopyFrom(param_map_[request->value()]);
+        auto it = param_map_.find(request->value());
+        if (it != param_map_.end()) {
+          response->CopyFrom(it->second);
         } else {
           AINFO << "GetParameterService: [" << request->value() << "] not set";
         }
@@ -41,9 +42,9 @@ ParameterServer::ParameterServer(const std::shared_ptr<Node>& node)
       FixParameterServiceName(name, SET_PARAMETER_SERVICE_NAME),
       [this](const std::shared_ptr<Param>& request,
              std::shared_ptr<BoolResult>& response) {
-        std::lock_guard<std::mutex> lock(param_map_mutex_);
-        param_map_[request->name()] = *request;
-        response->set_value(true);
+        Parameter param;
+        param.FromProtoParam(*request);
+        response->set_value(TrySetParameter(param));
       });
 
   list_parameters_service_ = node_->CreateService<NodeName, Params>(
@@ -58,13 +59,48 @@ ParameterServer::ParameterServer(const std::shared_ptr<Node>& node)
       });
 }
 
-void ParameterServer::SetParameter(const Parameter& parameter) {
+void ParameterServer::SetValidator(Validator validator) {
   std::lock_guard<std::mutex> lock(param_map_mutex_);
-  param_map_[parameter.Name()] = parameter.ToProtoParam();
+  validator_ = std::move(validator);
+}
+
+void ParameterServer::AddChangeCallback(ChangeCallback callback) {
+  if (!callback) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(param_map_mutex_);
+  change_callbacks_.push_back(std::move(callback));
+}
+
+void ParameterServer::SetParameter(const Parameter& parameter) {
+  (void)TrySetParameter(parameter);
+}
+
+bool ParameterServer::TrySetParameter(const Parameter& parameter) {
+  std::vector<ChangeCallback> callbacks;
+  {
+    std::lock_guard<std::mutex> lock(param_map_mutex_);
+    if (validator_ && !validator_(parameter)) {
+      AWARN << "Parameter update rejected by validator: " << parameter.Name();
+      return false;
+    }
+    param_map_[parameter.Name()] = parameter.ToProtoParam();
+    callbacks = change_callbacks_;
+  }
+  for (const auto& cb : callbacks) {
+    if (cb) {
+      cb(parameter);
+    }
+  }
+  return true;
 }
 
 bool ParameterServer::GetParameter(const std::string& parameter_name,
                                    Parameter* parameter) {
+  if (parameter == nullptr) {
+    AERROR << "GetParameter output pointer is null.";
+    return false;
+  }
   std::lock_guard<std::mutex> lock(param_map_mutex_);
   auto ite = param_map_.find(parameter_name);
   if (ite == param_map_.end()) {
@@ -75,7 +111,13 @@ bool ParameterServer::GetParameter(const std::string& parameter_name,
 }
 
 void ParameterServer::ListParameters(std::vector<Parameter>* parameters) {
+  if (parameters == nullptr) {
+    AERROR << "ListParameters output pointer is null.";
+    return;
+  }
   std::lock_guard<std::mutex> lock(param_map_mutex_);
+  parameters->clear();
+  parameters->reserve(param_map_.size());
   for (auto& item : param_map_) {
     Parameter parameter;
     parameter.FromProtoParam(item.second);

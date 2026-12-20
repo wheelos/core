@@ -18,7 +18,7 @@ library packaging target, not an external entry point.
 | Parameters | `//cyber/parameter`, `:parameter_client`, `:parameter_server` |
 | Tasks and time | `//cyber/task`, `//cyber/timer`, `//cyber/time`, `//cyber/time:clock`, `:duration`, `:rate` |
 | Record files | `//cyber/record`, `:record_reader`, `:record_writer`, `:record_viewer`, `:record_base`, `:record_message` |
-| Message adapters | `//cyber/message:raw_message`, `:flatbuffers_message` |
+| Message adapters | `//cyber/message:raw_message` |
 | GPU channels | `//cyber/gpu:gpu_reader`, `:gpu_writer` |
 | Common utilities | `//cyber/common:file`, `:log`, `:macros`, `:resource_manager` |
 

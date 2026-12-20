@@ -29,5 +29,5 @@ change for submission.
 - `cyber/component/`
 - `cyber/mainboard/`
 - `cyber/proto/`
-- `examples/common_component_example/`
-- `examples/timer_component_example/`
+- `examples/components/common_component_example/`
+- `examples/components/timer_component_example/`

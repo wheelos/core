@@ -21,6 +21,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <mutex>
+#include <poll.h>
 #include <string>
 #include <sys/file.h>
 #include <sys/prctl.h>
@@ -117,18 +118,43 @@ inline void EnsureIceoryxRouDiDaemon() {
     return;
   }
 
+  int ready_pipe[2] = {-1, -1};
+  if (::pipe2(ready_pipe, O_CLOEXEC) != 0) {
+    AERROR << "failed to create iceoryx RouDi readiness pipe, errno: "
+           << errno;
+    ::close(g_iceoryx_roudi_lock_fd);
+    g_iceoryx_roudi_lock_fd = -1;
+    return;
+  }
+
   pid_t child_pid = ::fork();
   if (child_pid < 0) {
     AERROR << "failed to fork iceoryx RouDi daemon";
+    ::close(ready_pipe[0]);
+    ::close(ready_pipe[1]);
+    ::close(g_iceoryx_roudi_lock_fd);
+    g_iceoryx_roudi_lock_fd = -1;
     return;
   }
   if (child_pid > 0) {
     g_iceoryx_roudi_child_pid = child_pid;
     ::close(g_iceoryx_roudi_lock_fd);
     g_iceoryx_roudi_lock_fd = -1;
-    ::sleep(1);
+    ::close(ready_pipe[1]);
+    struct pollfd pfd {};
+    pfd.fd = ready_pipe[0];
+    pfd.events = POLLIN;
+    const int polled = ::poll(&pfd, 1, 5000);
+    if (polled > 0 && (pfd.revents & POLLIN) != 0) {
+      char ready_byte = 0;
+      (void)::read(ready_pipe[0], &ready_byte, 1);
+    } else {
+      AWARN << "timed out waiting for embedded iceoryx RouDi readiness";
+    }
+    ::close(ready_pipe[0]);
     return;
   }
+  ::close(ready_pipe[0]);
 
   if (IceoryxEnvFlagEnabled("CYBER_ICEORYX_ROUDI_TIE_TO_PARENT", true)) {
     if (::prctl(PR_SET_PDEATHSIG, SIGTERM) != 0) {
@@ -154,6 +180,9 @@ inline void EnsureIceoryxRouDiDaemon() {
   g_iceoryx_roudi = new iox::roudi::RouDi(
       g_iceoryx_roudi_components->rouDiMemoryManager,
       g_iceoryx_roudi_components->portManager, config);
+  const char ready_byte = 1;
+  (void)::write(ready_pipe[1], &ready_byte, 1);
+  ::close(ready_pipe[1]);
 
   while (true) {
     ::pause();

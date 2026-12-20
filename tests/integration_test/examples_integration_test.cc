@@ -60,19 +60,20 @@ class ExamplesIntegrationTest : public ::testing::Test {
 
 TEST_F(ExamplesIntegrationTest, TalkerListenerRoundTrip) {
   std::mutex mutex;
-  std::condition_variable cv;
+  bool warmup_received = false;
   bool received = false;
   Chatter received_msg;
 
   auto listener_node = apollo::cyber::CreateNode(UniqueName("listener"));
   auto reader = listener_node->CreateReader<Chatter>(
       channel_name_, [&](const std::shared_ptr<Chatter>& msg) {
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          received_msg = *msg;
-          received = true;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (msg->seq() == kWarmupSeqBase) {
+          warmup_received = true;
+          return;
         }
-        cv.notify_one();
+        received_msg = *msg;
+        received = true;
       });
   ASSERT_NE(reader, nullptr);
 
@@ -80,7 +81,26 @@ TEST_F(ExamplesIntegrationTest, TalkerListenerRoundTrip) {
   auto writer = talker_node->CreateWriter<Chatter>(channel_name_);
   ASSERT_NE(writer, nullptr);
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  for (size_t attempt = 0; attempt < 30; ++attempt) {
+    if (WaitFor(
+            [&]() {
+              std::lock_guard<std::mutex> lock(mutex);
+              return warmup_received;
+            },
+            std::chrono::milliseconds(100))) {
+      break;
+    }
+    auto warmup = std::make_shared<Chatter>();
+    warmup->set_seq(kWarmupSeqBase);
+    warmup->set_content("warmup");
+    ASSERT_TRUE(writer->Write(warmup));
+  }
+  ASSERT_TRUE(WaitFor(
+      [&]() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return warmup_received;
+      },
+      std::chrono::seconds(1)));
 
   auto msg = std::make_shared<Chatter>();
   msg->set_seq(7);
@@ -90,9 +110,13 @@ TEST_F(ExamplesIntegrationTest, TalkerListenerRoundTrip) {
 
   ASSERT_TRUE(writer->Write(msg));
 
-  std::unique_lock<std::mutex> lock(mutex);
-  ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(3),
-                          [&received]() { return received; }));
+  ASSERT_TRUE(WaitFor(
+      [&]() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return received;
+      },
+      std::chrono::seconds(3)));
+  std::lock_guard<std::mutex> lock(mutex);
   EXPECT_EQ(received_msg.seq(), 7U);
   EXPECT_EQ(received_msg.content(), "Hello, apollo!");
   EXPECT_EQ(received_msg.timestamp(), 123U);

@@ -12,8 +12,8 @@ This guide covers the advanced zero-copy and high-bandwidth sensor data path use
 ## Repository references
 
 - `examples/record_play/`
-- `examples/record_play/pod_image_publisher.cc`
-- `examples/record_play/pod_image_subscriber.cc`
+- `examples/zero_copy/pod_image_publisher.cc`
+- `examples/zero_copy/pod_image_subscriber.cc`
 - `examples/record_play/record_play.h`
 - `tests/perf_test/benchmark_pub.cc`
 - `tests/perf_test/benchmark_sub.cc`

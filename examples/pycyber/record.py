@@ -26,7 +26,6 @@ Run with:
 import os
 import sys
 import tempfile
-import time
 
 from cyber.proto.unit_test_pb2 import Chatter, ChatterBenchmark
 from google.protobuf.descriptor_pb2 import FileDescriptorProto
@@ -46,7 +45,7 @@ def test_record_writer(writer_path):
 
     if not fwriter.open(writer_path):
         print("Failed to open record writer!")
-        return
+        return False
     print("+++ Begin to writer +++")
 
     # Writer 2 ChatterBenchmark
@@ -81,6 +80,7 @@ def test_record_writer(writer_path):
     fwriter.write_message("chatter_a", msg.SerializeToString(), 993)
 
     fwriter.close()
+    return True
 
 
 def test_record_reader(reader_path):
@@ -88,7 +88,6 @@ def test_record_reader(reader_path):
     Record reader.
     """
     freader = record.RecordReader(reader_path)
-    time.sleep(1)
     print("+" * 80)
     print("+++ Begin to read +++")
     count = 0
@@ -123,7 +122,8 @@ if __name__ == "__main__":
     )
 
     print("Begin to write record file: {}".format(test_record_file))
-    test_record_writer(test_record_file)
+    if not test_record_writer(test_record_file):
+        sys.exit(1)
 
     print("Begin to read record file: {}".format(test_record_file))
     test_record_reader(test_record_file)

@@ -129,7 +129,9 @@ inline const std::string WorkRoot() {
     }
   }
 
-  if (std::getenv("TEST_SRCDIR") != nullptr) {
+  if (std::getenv("TEST_SRCDIR") != nullptr ||
+      std::getenv("RUNFILES_DIR") != nullptr ||
+      std::getenv("RUNFILES_MANIFEST_FILE") != nullptr) {
     std::string conf_path;
     if (ResolveRunfilesFile(
             std::filesystem::path("cyber") / "conf" / "cyber.pb.conf",

@@ -1,6 +1,14 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("//runtime:runtime.bzl", "runtime_module")
 
 package(default_visibility = ["//:internal"])
+
+runtime_module(
+    name = "native_module",
+    executables = [":example"],
+    module_name = "python_examples",
+    visibility = ["//visibility:public"],
+)
 
 py_binary(
     name = "example",

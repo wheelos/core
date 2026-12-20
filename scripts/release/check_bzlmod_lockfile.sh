@@ -34,7 +34,7 @@ LOCKFILE_TARGETS=(
   //examples/pycyber:examples_smoke_test
   //cyber/transport/rtps:rtps_test
   //cyber/transport/integration_test:rtps_transceiver_test
-  //examples:runtime_smoke_test
+  //examples/tests:runtime_smoke_test
   //tests:unit
   //tests/integration_test:examples_regression_tests
   //cyber/proto:record_py_pb2

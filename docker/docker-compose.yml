@@ -24,6 +24,8 @@ services:
     command: ["sleep", "infinity"]
     ipc: private
     shm_size: ${SHM_SIZE:-1g}
+    security_opt:
+      - seccomp=unconfined
     healthcheck:
       test: ["CMD", "test", "-f", "/tmp/core-container-initialized"]
       interval: 2s

@@ -23,25 +23,62 @@
 #include <memory>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include "cyber/message/message_traits.h"
+#include "cyber/transport/message/message_info.h"
 #include "cyber/transport/message/pod_message.h"
 
 namespace apollo {
 namespace cyber {
 namespace transport {
 
+// Keep 256 bytes of headroom so the full struct fits within the 8 MiB pool.
 constexpr std::size_t kIceoryxChunkPayloadCapacity =
     (8u * 1024u * 1024u) - 256u;
 
 struct alignas(8) IceoryxByteChunk {
   uint32_t payload_size = 0;
-  uint32_t reserved = 0;
+  uint32_t has_message_info = 0;
+  uint64_t channel_id = 0;
+  uint64_t seq_num = 0;
+  char sender_id[ID_SIZE] = {};
+  char spare_id[ID_SIZE] = {};
   std::array<uint8_t, kIceoryxChunkPayloadCapacity> payload{};
 };
 
 static_assert(std::is_trivially_copyable<IceoryxByteChunk>::value,
               "IceoryxByteChunk must stay trivially copyable");
+static_assert(sizeof(IceoryxByteChunk) <= 8u * 1024u * 1024u,
+              "IceoryxByteChunk must fit in the 8 MiB Iceoryx mempool");
+
+inline void SetIceoryxChunkMessageInfo(const MessageInfo& info,
+                                       IceoryxByteChunk* chunk) {
+  if (chunk == nullptr) {
+    return;
+  }
+  chunk->has_message_info = 1;
+  chunk->channel_id = info.channel_id();
+  chunk->seq_num = info.seq_num();
+  std::memcpy(chunk->sender_id, info.sender_id().data(), ID_SIZE);
+  std::memcpy(chunk->spare_id, info.spare_id().data(), ID_SIZE);
+}
+
+inline bool GetIceoryxChunkMessageInfo(const IceoryxByteChunk& chunk,
+                                      MessageInfo* info) {
+  if (info == nullptr || chunk.has_message_info == 0) {
+    return false;
+  }
+  Identity sender(false);
+  sender.set_data(chunk.sender_id);
+  Identity spare(false);
+  spare.set_data(chunk.spare_id);
+  info->set_sender_id(sender);
+  info->set_spare_id(spare);
+  info->set_channel_id(chunk.channel_id);
+  info->set_seq_num(chunk.seq_num);
+  return true;
+}
 
 template <typename M>
 inline bool EncodeMessageToIceoryxChunk(const M& message,
@@ -49,17 +86,16 @@ inline bool EncodeMessageToIceoryxChunk(const M& message,
   if (chunk == nullptr) {
     return false;
   }
-  std::string serialized;
-  if (!message::SerializeToString(message, &serialized)) {
+  const int byte_size = message::ByteSize(message);
+  if (byte_size < 0 ||
+      static_cast<std::size_t>(byte_size) > chunk->payload.size()) {
     return false;
   }
-  if (serialized.size() > chunk->payload.size()) {
+  if (byte_size > 0 &&
+      !message::SerializeToArray(message, chunk->payload.data(), byte_size)) {
     return false;
   }
-  chunk->payload_size = static_cast<uint32_t>(serialized.size());
-  if (!serialized.empty()) {
-    std::memcpy(chunk->payload.data(), serialized.data(), serialized.size());
-  }
+  chunk->payload_size = static_cast<uint32_t>(byte_size);
   return true;
 }
 
@@ -79,15 +115,16 @@ inline bool EncodeMessageToIceoryxChunk(const PodMessage& message,
 template <typename M>
 inline bool DecodeMessageFromIceoryxChunk(const IceoryxByteChunk& chunk,
                                           M* message) {
-  if (message == nullptr) {
+  if (message == nullptr || chunk.payload_size > chunk.payload.size()) {
     return false;
   }
-  if (chunk.payload_size > chunk.payload.size()) {
-    return false;
+  if (chunk.payload_size == 0) {
+    // RawMessage/PyMessageWrap::ParseFromArray reject size <= 0; use empty
+    // ParseFromString (no heap allocation) so zero-length payloads round-trip.
+    return message::ParseFromString(std::string(), message);
   }
-  std::string serialized(
-      reinterpret_cast<const char*>(chunk.payload.data()), chunk.payload_size);
-  return message::ParseFromString(serialized, message);
+  return message::ParseFromArray(chunk.payload.data(),
+                                 static_cast<int>(chunk.payload_size), message);
 }
 
 template <typename M>

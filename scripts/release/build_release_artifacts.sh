@@ -2,7 +2,11 @@
 set -euo pipefail
 
 OUTDIR="artifacts/release"
-DISTDIR="${DISTDIR:-/tmp/cache/}"
+if [ -d /cache/distdir ]; then
+  DISTDIR="${DISTDIR:-/cache/distdir}"
+else
+  DISTDIR="${DISTDIR:-/tmp/cache/}"
+fi
 SKIP_BASELINE=false
 SKIP_CORE_PACKAGE=false
 SKIP_PYCYBER=false

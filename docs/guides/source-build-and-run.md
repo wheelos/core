@@ -12,12 +12,12 @@ The persistent container uses the invoking UID/GID, private IPC and reusable
 caches; entering it again opens another shell in the same IPC namespace.
 The image must be available locally. See [container images](../../docker/README.md)
 for GPU and test selection, image updates and local builds.
-Build and activate the CPU example runtime:
+Build and activate the single Core development runtime (includes CPU examples):
 
 ```bash
-bazel build //:robot
-source bazel-bin/robot/bin/setup.bash
-cyber_launch start launch/robot/robot.launch
+bazel build //:core
+source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
+cyber_launch start launch/timer_component_example/timer.launch
 ```
 
 The example launch starts the timer component. To debug a single DAG instead:
@@ -26,11 +26,13 @@ The example launch starts the timer component. To debug a single DAG instead:
 mainboard -d dag/timer_component_example/timer.dag
 ```
 
-Each shell explicitly sources the selected product's `bin/setup.bash`.
-Entering the development container does not select a runtime automatically.
+Interactive `dev` container shells automatically source
+`/workspace/bazel-bin/core/bin/setup.bash` once it exists; after rebuilding
+`//:core` you do not need to re-source. Outside the container (or for another
+product directory), source that runtime's `bin/setup.bash` explicitly.
 
 For the message-triggered common component, see the
-[common example](../../examples/common_component_example/README.md): it needs
+[common example](../../examples/components/common_component_example/README.md): it needs
 both example writers before `Proc()` runs.
 
 The runtime is relocatable. The same application directory can be left under
@@ -58,5 +60,5 @@ active, run `"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" listener` and
 `"$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" talker` in separate
 terminals.
 
-See [common](../../examples/common_component_example/README.md) and
-[timer](../../examples/timer_component_example/README.md) for standalone runs.
+See [common](../../examples/components/common_component_example/README.md) and
+[timer](../../examples/components/timer_component_example/README.md) for standalone runs.

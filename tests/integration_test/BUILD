@@ -47,7 +47,7 @@ cc_test(
 
 cc_test(
     name = "examples_stress_test",
-    size = "small",
+    size = "medium",
     srcs = ["examples_stress_test.cc"],
     data = ["//cyber:cyber_conf"],
     deps = [
@@ -107,7 +107,7 @@ py_test(
     data = [
         "//cyber:cyber_conf",
         "//cyber/mainboard",
-        "//examples/timer_component_example:libtimer_component_example.so",
+        "//examples/components/timer_component_example:libtimer_component_example.so",
     ],
 )
 
@@ -119,6 +119,27 @@ cc_test(
     deps = [
         "//cyber:init",
         "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "core_ad_robustness_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["core_ad_robustness_test.cc"],
+    data = ["//cyber:cyber_conf"],
+    tags = [
+        "exclusive",
+        "local",
+    ],
+    deps = [
+        ":examples_test_utils",
+        "//cyber:cyber_core",
+        "//cyber/message:raw_message",
+        "//cyber/metrics",
+        "//cyber/transport/message:pod_message",
+        "//examples/proto:examples_cc_proto",
+        "@com_google_googletest//:gtest",
     ],
 )
 
@@ -135,6 +156,23 @@ cc_test(
     deps = [
         "//cyber:cyber_core",
         "//cyber/proto:unit_test_cc_proto",
+        "//cyber/transport/message:pod_message",
+        "@com_google_googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "pod_zero_copy_stress_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["pod_zero_copy_stress_test.cc"],
+    data = ["//cyber:cyber_conf"],
+    tags = [
+        "exclusive",
+        "local",
+    ],
+    deps = [
+        "//cyber:cyber_core",
         "//cyber/transport/message:pod_message",
         "@com_google_googletest//:gtest",
     ],
@@ -216,7 +254,6 @@ test_suite(
     name = "examples_regression_tests",
     tests = [
         ":cross_process_churn_test",
-        ":cyber_lifecycle_test",
         ":cyber_tools_discovery_test",
         ":examples_integration_test",
         ":examples_stress_test",

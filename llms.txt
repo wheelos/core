@@ -16,7 +16,7 @@
 - [Terms](docs/doxy-docs/source/terms.md): framework terminology.
 - [Generated C++ API](docs/doxy-docs/source/api/cppapi_index.rst): Doxygen reference.
 - [Generated Python API](docs/doxy-docs/source/api/pythonapi_index.rst): Doxygen reference.
-- [C++ component example](examples/common_component_example/README.md): build and
+- [C++ component example](examples/components/common_component_example/README.md): build and
   run a shared-library component.
 - [Python package example](packaging/pycyber/README.md): build and run a Bazel
   `pycyber` application.
@@ -24,8 +24,8 @@
 ## Build entry points
 
 ```bash
-bash scripts/build.sh
 bazel build //cyber
+bazel build --config=release //:core_deb
 bazel test //cyber/message/...
 bash scripts/release/build_release_artifacts.sh
 ```

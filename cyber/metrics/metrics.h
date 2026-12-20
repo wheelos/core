@@ -31,6 +31,75 @@ enum class DropReason {
   InitialSkipToLatest,
 };
 
+enum class TransportError : uint8_t {
+  kOk = 0,
+  kNotEnabled,
+  kUnsupported,
+  kPayloadTooLarge,
+  kPoolExhausted,
+  kTimeout,
+  kNoConsumer,
+  kSerializationFailed,
+  kBackendDisconnected,
+  kFenceTimeout,
+  kInvalidArgument,
+  kCount,
+};
+
+constexpr size_t kTransportErrorCount =
+    static_cast<size_t>(TransportError::kCount);
+
+inline const char* TransportErrorName(TransportError error) {
+  switch (error) {
+    case TransportError::kOk:
+      return "ok";
+    case TransportError::kNotEnabled:
+      return "not_enabled";
+    case TransportError::kUnsupported:
+      return "unsupported";
+    case TransportError::kPayloadTooLarge:
+      return "payload_too_large";
+    case TransportError::kPoolExhausted:
+      return "pool_exhausted";
+    case TransportError::kTimeout:
+      return "timeout";
+    case TransportError::kNoConsumer:
+      return "no_consumer";
+    case TransportError::kSerializationFailed:
+      return "serialization_failed";
+    case TransportError::kBackendDisconnected:
+      return "backend_disconnected";
+    case TransportError::kFenceTimeout:
+      return "fence_timeout";
+    case TransportError::kInvalidArgument:
+      return "invalid_argument";
+    case TransportError::kCount:
+      return "unknown";
+  }
+  return "unknown";
+}
+
+enum class ComponentHealth : uint8_t {
+  kInitializing = 0,
+  kActive = 1,
+  kDegraded = 2,
+  kError = 3,
+};
+
+inline const char* ComponentHealthName(ComponentHealth health) {
+  switch (health) {
+    case ComponentHealth::kInitializing:
+      return "initializing";
+    case ComponentHealth::kActive:
+      return "active";
+    case ComponentHealth::kDegraded:
+      return "degraded";
+    case ComponentHealth::kError:
+      return "error";
+  }
+  return "unknown";
+}
+
 struct Distribution {
   uint64_t count = 0;
   std::optional<uint64_t> p50_ns;
@@ -69,6 +138,17 @@ struct EndpointSnapshot {
   uint64_t callback_error_count = 0;
   uint64_t callback_inflight = 0;
   uint64_t scheduling_count = 0;
+  std::array<uint64_t, kTransportErrorCount> transport_error_counts{};
+  uint64_t loan_ok_count = 0;
+  uint64_t loan_fallback_copy_count = 0;
+  uint64_t borrow_ok_count = 0;
+  uint64_t gpu_quarantine_count = 0;
+  uint64_t gpu_fence_timeout_count = 0;
+  uint64_t gpu_consumer_lost_count = 0;
+  uint64_t gpu_publish_rollback_count = 0;
+  ComponentHealth health = ComponentHealth::kInitializing;
+  uint32_t health_code = 0;
+  uint64_t health_updated_unix_ns = 0;
   std::optional<uint64_t> shutdown_discard_count;
   double publish_rate = 0;
   double receive_rate = 0;
@@ -130,6 +210,14 @@ class Endpoint {
                               TimePoint now = Clock::now());
   void ObserveSchedulingLatency(std::chrono::nanoseconds duration,
                                 TimePoint now = Clock::now());
+  void RecordTransportError(TransportError error);
+  void RecordLoan(bool ok, bool fallback_copy = false);
+  void RecordBorrow();
+  void RecordGpuQuarantine(uint64_t count = 1);
+  void RecordGpuFenceTimeout(uint64_t count = 1);
+  void RecordGpuConsumerLost(uint64_t count = 1);
+  void RecordGpuPublishRollback(uint64_t count = 1);
+  void SetHealth(ComponentHealth health, uint32_t code = 0);
   EndpointSnapshot Snapshot(TimePoint now = Clock::now()) const;
 
  private:

@@ -232,6 +232,71 @@ TEST(CommonComponent, ProcessFailureIsCountedOnce) {
   metrics::Registry::Instance().Configure(metrics::Mode::Off);
 }
 
+TEST(CommonComponent, HealthTransitionsExportToMetrics) {
+  metrics::Registry::Instance().Configure(metrics::Mode::Basic);
+  ret_init = true;
+  ret_proc = true;
+  ComponentConfig config;
+  config.set_name("health_state_component");
+  config.add_readers()->set_channel("/health/component/test");
+  auto component = std::make_shared<Component_C<RawMessage>>();
+  EXPECT_EQ(component->Health(), ComponentBase::ComponentHealth::kInitializing);
+  ASSERT_TRUE(component->Initialize(config));
+  EXPECT_EQ(component->Health(), ComponentBase::ComponentHealth::kActive);
+
+  component->SetHealth(ComponentBase::ComponentHealth::kDegraded, 7);
+  EXPECT_EQ(component->Health(), ComponentBase::ComponentHealth::kDegraded);
+  EXPECT_EQ(component->HealthCode(), 7U);
+
+  bool found = false;
+  for (const auto& endpoint :
+       metrics::Registry::Instance().Snapshot().endpoints) {
+    if (endpoint.consumer == config.name() + ":component") {
+      found = true;
+      EXPECT_EQ(endpoint.health, metrics::ComponentHealth::kDegraded);
+      EXPECT_EQ(endpoint.health_code, 7U);
+    }
+  }
+  EXPECT_TRUE(found);
+  component->Shutdown();
+  metrics::Registry::Instance().Configure(metrics::Mode::Off);
+}
+
+class DegradedInitComponent : public Component<RawMessage> {
+ public:
+  bool Init() override {
+    SetHealth(ComponentHealth::kDegraded, 99);
+    return true;
+  }
+
+ private:
+  bool Proc(const std::shared_ptr<RawMessage>&) override { return true; }
+};
+
+TEST(CommonComponent, PreservesHealthSetDuringInit) {
+  metrics::Registry::Instance().Configure(metrics::Mode::Basic);
+  ComponentConfig config;
+  config.set_name("degraded_init_component");
+  config.add_readers()->set_channel("/health/component/degraded_init");
+  auto component = std::make_shared<DegradedInitComponent>();
+  ASSERT_TRUE(component->Initialize(config));
+  EXPECT_EQ(component->Health(), ComponentBase::ComponentHealth::kDegraded);
+  EXPECT_EQ(component->HealthCode(), 99U);
+
+  bool found = false;
+  for (const auto& endpoint :
+       metrics::Registry::Instance().Snapshot().endpoints) {
+    if (endpoint.consumer == config.name() + ":component") {
+      found = true;
+      EXPECT_EQ(endpoint.health, metrics::ComponentHealth::kDegraded);
+      EXPECT_EQ(endpoint.health_code, 99U);
+    }
+  }
+  EXPECT_TRUE(found);
+  component->Shutdown();
+  metrics::Registry::Instance().Configure(metrics::Mode::Off);
+}
+
 }  // namespace cyber
 }  // namespace apollo
 

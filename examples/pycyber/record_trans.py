@@ -30,23 +30,27 @@ def test_record_trans(reader_path, writer_path):
     fwriter = record.RecordWriter()
     if not fwriter.open(writer_path):
         print("Failed to open record writer!")
-        return
+        return False
     print("+++ Begin to trans +++")
 
     fread = record.RecordReader(reader_path)
+    seen_channels = set()
     count = 0
     for channelname, msg, datatype, timestamp in fread.read_messages():
-        # print channelname, timestamp, fread.get_messagenumber(channelname)
-        desc = fread.get_protodesc(channelname)
-        fwriter.write_channel(channelname, datatype, desc)
+        if channelname not in seen_channels:
+            desc = fread.get_protodesc(channelname)
+            fwriter.write_channel(channelname, datatype, desc)
+            seen_channels.add(channelname)
         fwriter.write_message(channelname, msg, timestamp)
         count += 1
+    fwriter.close()
     print("-" * 80)
     print("Message count: %d" % count)
     print("Channel info: ")
     channel_list = fread.get_channellist()
     print("Channel count: %d" % len(channel_list))
     print(channel_list)
+    return True
 
 
 if __name__ == "__main__":
@@ -55,5 +59,6 @@ if __name__ == "__main__":
         sys.exit(1)
 
     cyber.init()
-    test_record_trans(sys.argv[1], sys.argv[2])
+    ok = test_record_trans(sys.argv[1], sys.argv[2])
     cyber.shutdown()
+    sys.exit(0 if ok else 1)

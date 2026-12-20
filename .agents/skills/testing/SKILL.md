@@ -49,6 +49,24 @@ Read this when changing runtime, transport, message, example, or test code.
   fail because another user owns stale IPC resources, run them in an
   IPC-isolated container or namespace; do not remove shared host IPC files.
 
+## Example, Integration & Stress Test Principles
+
+- **Layer responsibilities clearly & separate fast from slow**: keep unit/library checks beside the code in `//tests:unit`; runtime-assembled example smoke tests in `//examples/tests:runtime_smoke_test`; Python source-runfile example checks in `//examples/pycyber:examples_smoke_test`; cross-module/cross-process/bounded-burst stress regressions in `//tests/integration_test/...` (`//tests:integration`, targeting `< 5s` per test where possible); long-running stability, leak, and comparative throughput/latency gates in `//tests/perf_test/...` and `manual` release workflows; GPU/delivery checks as `manual` targets.
+- **Assert contracts & real behavior, never just liveness or brittle numbers**: do not use timeout-only checks (`run_until_timeout`) as proof of functionality. Pub/sub, RPC, parameter, record, component, and timer tests must assert actual message delivery, response content, counts, embedded-`\0` integrity, or state transitions. In CI stress tests, assert bounded completion, zero loss/duplication/mismatch, and resource reclamation instead of brittle absolute latency or throughput thresholds.
+- **Fail loudly with non-zero exit codes**: examples and CLI tools must check open/read/write/get/set results and return non-zero on error or missing arguments. Long-running processes must handle `SIGINT` cleanly and exit with status `0`.
+- **Isolate every run**: use per-process/per-test `CYBER_DOMAIN_ID`, private `CYBER_ICEORYX_ROUDI_LOCK` inside the temp dir when testing Iceoryx, isolated DDS port namespaces for cross-process churn, and temporary output paths (`TEST_TMPDIR` or `TemporaryDirectory`). Never write fixed artifacts into the repo or cwd.
+- **Synchronize with events/gates, not blind sleeps or busy-spins**: gate discovery with warmup messages, wait on conditions with short-interval polling (`WaitFor`) or condition variables instead of fixed `sleep_for` or busy `yield()` loops, and never throttle producers with artificial `sleep` inside burst stress tests. Reuse generated fixtures where possible (for example, feed a record written by one step directly into dump/translate/info checks).
+- **Cover autonomous-driving failure modes**: validate large-payload `PodMessage`/Iceoryx multi-reader fanout, slow-consumer `DROP` handling and slot reclamation, cross-process lifecycle/restart/reconnection, mixed transport & QoS behavior, and runtime metrics consistency.
+- **Keep directory boundaries clean & guard against orphans**: organize `examples/` by concern (`proto/`, `cpp/`, `components/`, `zero_copy/`, `record_play/`, `gpu/`, `pycyber/`, `tests/`); avoid duplicate launch/product definitions or duplicate `BUILD` targets; keep `examples/record_play/` focused on record playback/conversion examples and tools; run `python3 scripts/testing/check_test_layers.py` to block unclassified targets and orphan `*_test.{cc,py}` files.
+- **Handle Bazel runfiles symlinks explicitly**: when running against a `//:core` runfiles projection inside `linux-sandbox`, materialize config/runtime files while keeping `bin/python_examples` symlinks intact so `ResourceManager`, `mainboard`, and hermetic Python venvs all resolve cleanly.
+
+### TDD Workflow for Middleware Defects & Performance
+
+1. **Write a minimal failing probe first**: encode the suspected functional bug, race, backpressure limit, or latency bottleneck as a fast (`< 5s`), isolated test in `tests/integration_test/`.
+2. **Record the baseline symptom**: capture exact failure messages, memory/pool logs, and per-test timings before changing runtime code.
+3. **Fix the root cause minimally**: address the underlying contract/lifecycle/sync bug without adding compatibility shims or loosening assertions.
+4. **Re-run and compare**: verify the probe passes cleanly, compare before/after durations and resource usage, run `python3 scripts/testing/check_test_layers.py`, and iterate until all principles are satisfied.
+
 ## GPU zero-copy
 
 - CPU-safe ownership/session checks:
@@ -58,7 +76,7 @@ Read this when changing runtime, transport, message, example, or test code.
 - On a CUDA host, use `--config=cuda` for
   `//cyber/gpu:gpu_writer_reader_test`,
   `//tests/integration_test:gpu_writer_reader_ipc_test`,
-  `//examples:gpu_classifier_kernel_test`, and
+  `//examples/gpu:gpu_classifier_kernel_test`, and
   `//tests/perf_test:gpu_zero_copy_perf_test`. Set
   `--test_env=CYBER_GPU_IPC_E2E=1` to enable the cross-process RTPS/CUDA IPC
   case; without it that test skips. These CUDA targets are

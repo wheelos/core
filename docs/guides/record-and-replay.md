@@ -21,8 +21,8 @@ This guide explains how to record message data and replay it later for debugging
 Record data from channels using the recorder tool or a Python example.
 
 ```bash
-bazel build //examples:robot
-source bazel-bin/examples/robot/bin/setup.bash
+bazel build //:core
+source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
 cyber_recorder record --help
 ```
 

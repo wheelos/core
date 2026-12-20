@@ -16,7 +16,7 @@ group "default" {
 
 target "_image-common" {
   context = "."
-  dockerfile = "docker/test.dockerfile"
+  dockerfile = "docker/Dockerfile"
   platforms = ["linux/amd64"]
   args = {
     BAZEL_VERSION = BAZEL_VERSION

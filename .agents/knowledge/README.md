@@ -11,6 +11,9 @@ evidence; keep task procedures in `../skills/` and temporary work in `../notes/`
 
 - [Build/release architecture](design/build-release-architecture.md)
 - [Bzlmod readiness assessment](design/bzlmod-readiness-assessment.md)
+- [AD middleware ROS 2 gap analysis & design](design/ad-middleware-ros2-gap-design.md)
+- [QoS contract detailed design](design/qos-contract-detailed-design.md)
+- [Multi-sensor time sync detailed design](design/time-sync-detailed-design.md)
 - [Record io_uring migration](design/record-io-uring-migration.md)
 - [POD versus protobuf benchmark](design/pod-iceoryx-vs-protobuf-benchmark.md)
 - [Runtime contract rollout](design/runtime-contract-rollout-plan.md)

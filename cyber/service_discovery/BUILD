@@ -89,6 +89,17 @@ cc_library(
     deps = ["role"],
 )
 
+cc_test(
+    name = "warehouse_test",
+    size = "small",
+    srcs = ["container/warehouse_test.cc"],
+    deps = [
+        ":multi_value_warehouse",
+        ":single_value_warehouse",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "role",
     srcs = ["role/role.cc"],

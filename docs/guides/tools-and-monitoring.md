@@ -22,8 +22,8 @@ cyber_recorder play --help
 Inside the Core Ubuntu container, build and source a runtime:
 
 ```bash
-bazel build //:robot
-source bazel-bin/robot/bin/setup.bash
+bazel build //:core
+source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
 ```
 
 For an installed bundle:

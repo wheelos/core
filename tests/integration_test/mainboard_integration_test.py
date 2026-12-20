@@ -15,13 +15,13 @@
 # limitations under the License.
 
 import os
-from pathlib import Path
 import shutil
 import signal
 import subprocess
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 
 def _runfile(*parts):
@@ -34,6 +34,7 @@ def _mainboard_environment(runtime_root=None):
     )
     return {
         **os.environ,
+        "GLOG_logtostderr": "1",
         "WHEELOS_RUNTIME_ROOT": root,
     }
 
@@ -65,6 +66,7 @@ class MainboardIntegrationTest(unittest.TestCase):
     def test_loaded_timer_component_stops_cleanly(self):
         component_library = _runfile(
             "examples",
+            "components",
             "timer_component_example",
             "libtimer_component_example.so",
         )
@@ -75,8 +77,7 @@ class MainboardIntegrationTest(unittest.TestCase):
             )
             dag_path = os.path.join(software_root, "timer.dag")
             with open(dag_path, "w") as dag_file:
-                dag_file.write(
-                    """module_config {
+                dag_file.write("""module_config {
   module_library: "%s"
   timer_components {
     class_name: "TimerComponentSample"
@@ -86,37 +87,44 @@ class MainboardIntegrationTest(unittest.TestCase):
     }
   }
 }
-"""
-                    % component_library
-                )
+""" % component_library)
 
-            with subprocess.Popen(
-                [
-                    _runfile("cyber", "mainboard", "mainboard"),
-                    "--process_name",
-                    "mainboard-timer-component-test",
-                    "-d",
-                    dag_path,
-                ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=_mainboard_environment(os.path.join(software_root, "cyber")),
-                text=True,
-            ) as process:
-                try:
-                    time.sleep(1)
-                    returncode = process.poll()
-                    self.assertIsNone(
-                        returncode,
-                        process.stderr.read() if returncode is not None else "",
-                    )
-                    process.send_signal(signal.SIGINT)
-                    _, stderr = process.communicate(timeout=10)
-                    self.assertEqual(0, process.returncode, stderr)
-                finally:
-                    if process.poll() is None:
+            with tempfile.TemporaryFile(mode="w+") as log_file:
+                with subprocess.Popen(
+                    [
+                        _runfile("cyber", "mainboard", "mainboard"),
+                        "--process_name",
+                        "mainboard-timer-component-test",
+                        "-d",
+                        dag_path,
+                    ],
+                    stdout=log_file,
+                    stderr=subprocess.STDOUT,
+                    env=_mainboard_environment(os.path.join(software_root, "cyber")),
+                    text=True,
+                ) as process:
+                    try:
+                        deadline = time.monotonic() + 15
+                        output = ""
+                        while time.monotonic() < deadline and process.poll() is None:
+                            log_file.seek(0)
+                            output = log_file.read()
+                            if "timer_component_example: Write drivermsg" in output:
+                                break
+                            time.sleep(0.05)
+                        else:
+                            self.fail(
+                                "Timer component did not publish "
+                                f"(exit={process.poll()}):\n{output}"
+                            )
                         process.send_signal(signal.SIGINT)
-                        process.wait(timeout=5)
+                        process.wait(timeout=10)
+                        log_file.seek(0)
+                        self.assertEqual(0, process.returncode, log_file.read())
+                    finally:
+                        if process.poll() is None:
+                            process.send_signal(signal.SIGINT)
+                            process.wait(timeout=5)
 
 
 if __name__ == "__main__":

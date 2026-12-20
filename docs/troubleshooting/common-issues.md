@@ -8,11 +8,11 @@ Load the runtime environment before running the native tools:
 source /opt/wheelos/core/bin/setup.bash
 ```
 
-If you are running from a source checkout, build a runtime and source its setup:
+If you are running from a source checkout, build the runtime and source its setup:
 
 ```bash
-bazel build //:robot
-source bazel-bin/robot/bin/setup.bash
+bazel build //:core
+source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
 ```
 
 ## Bazel build dependencies are missing
@@ -24,10 +24,10 @@ before changing host dependencies.
 
 ## Example build fails
 
-Build the specific product first:
+Build the single development runtime first:
 
 ```bash
-bazel build --config=ci //:robot
+bazel build //:core
 ```
 
 ## The component does not start or cannot find the shared library

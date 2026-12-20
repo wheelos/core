@@ -45,6 +45,7 @@ class ComponentBase : public std::enable_shared_from_this<ComponentBase> {
  public:
   template <typename M>
   using Reader = cyber::Reader<M>;
+  using ComponentHealth = metrics::ComponentHealth;
 
   virtual ~ComponentBase() {}
 
@@ -60,6 +61,22 @@ class ComponentBase : public std::enable_shared_from_this<ComponentBase> {
       reader->Shutdown();
     }
     scheduler::Instance()->RemoveTask(node_->Name());
+  }
+
+  ComponentHealth Health() const {
+    return health_.load(std::memory_order_relaxed);
+  }
+
+  uint32_t HealthCode() const {
+    return health_code_.load(std::memory_order_relaxed);
+  }
+
+  void SetHealth(ComponentHealth state, uint32_t code = 0) {
+    health_.store(state, std::memory_order_relaxed);
+    health_code_.store(code, std::memory_order_relaxed);
+    if (metric_) {
+      metric_->SetHealth(state, code);
+    }
   }
 
   template <typename T>
@@ -134,9 +151,17 @@ class ComponentBase : public std::enable_shared_from_this<ComponentBase> {
   void RegisterComponentMetric(const ComponentConfig& config) {
     metric_ = metrics::Registry::Instance().RegisterConsumer(
         config.readers(0).channel(), config.name() + ":component");
+    auto expected = ComponentHealth::kInitializing;
+    health_.compare_exchange_strong(expected, ComponentHealth::kActive,
+                                    std::memory_order_relaxed);
+    if (metric_) {
+      metric_->SetHealth(Health(), HealthCode());
+    }
   }
 
   std::atomic<bool> is_shutdown_ = {false};
+  std::atomic<ComponentHealth> health_{ComponentHealth::kInitializing};
+  std::atomic<uint32_t> health_code_{0};
   std::shared_ptr<Node> node_ = nullptr;
   std::string config_file_path_ = "";
   std::vector<std::shared_ptr<ReaderBase>> readers_;

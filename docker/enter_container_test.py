@@ -156,6 +156,32 @@ class LauncherTest(unittest.TestCase):
         self.assertIn("not healthy", result.stderr)
         self.assertNotIn(" exec ", calls)
 
+    def test_dev_mode_configures_idempotent_runtime_autosource(self):
+        result, _ = self.run_launcher()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        homes = list((self.root / "cache/wheelos-core/homes").rglob("cpu"))
+        self.assertEqual(len(homes), 1)
+        bashrc = homes[0] / ".bashrc"
+        self.assertTrue(bashrc.is_file())
+        content = bashrc.read_text()
+        self.assertEqual(content.count("# >>> wheelos-core runtime >>>"), 1)
+        self.assertIn("/workspace/bazel-bin/core/bin/setup.bash", content)
+
+        # Running again must not duplicate the managed block.
+        result, _ = self.run_launcher(CONTAINER_ID="existing")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        content_after = bashrc.read_text()
+        self.assertEqual(content_after.count("# >>> wheelos-core runtime >>>"), 1)
+
+    def test_test_mode_does_not_configure_runtime_autosource(self):
+        result, _ = self.run_launcher(
+            CORE_MODE="test", CORE_IMAGE="", CORE_IMAGE_REPO="candidate"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        homes = list((self.root / "cache/wheelos-core/homes").rglob("test-cpu"))
+        self.assertEqual(len(homes), 1)
+        self.assertFalse((homes[0] / ".bashrc").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

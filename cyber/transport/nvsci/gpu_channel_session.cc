@@ -29,13 +29,46 @@ GpuChannelSession::GpuChannelSession(uint64_t channel_id, NvSciBufPoolPtr pool,
       pool_(std::move(pool)),
       sync_engine_(std::move(sync_engine)) {}
 
+void GpuChannelSession::AttachMetrics(
+    const std::shared_ptr<metrics::Endpoint>& metric) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  metric_ = metric;
+}
+
+void GpuChannelSession::RecordError(metrics::TransportError error) {
+  last_error_.store(error, std::memory_order_relaxed);
+  if (error != metrics::TransportError::kOk && metric_) {
+    metric_->RecordTransportError(error);
+  }
+}
+
+GpuSessionStats GpuChannelSession::GetStats() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  GpuSessionStats stats;
+  stats.consumers = consumers_.size();
+  stats.in_flight_slots = in_flight_slots_.size();
+  stats.quarantined_slots = quarantined_slots_.size();
+  stats.pool_exhausted_events = pool_exhausted_events_;
+  stats.no_consumer_drops = no_consumer_drops_;
+  stats.cancel_rollbacks = cancel_rollbacks_;
+  stats.consumer_lost_events = consumer_lost_events_;
+  stats.quarantined_events = quarantined_events_;
+  stats.stale_completions = stale_completions_;
+  return stats;
+}
+
 int GpuChannelSession::AcquireSlot() {
   if (!pool_) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    RecordError(metrics::TransportError::kNotEnabled);
     return -1;
   }
   for (size_t attempt = 0; attempt < pool_->GetSlotCount(); ++attempt) {
     const int slot_id = pool_->AcquireSlot();
     if (slot_id < 0) {
+      std::lock_guard<std::mutex> lock(mutex_);
+      ++pool_exhausted_events_;
+      RecordError(metrics::TransportError::kPoolExhausted);
       return -1;
     }
     bool ready = true;
@@ -49,10 +82,15 @@ int GpuChannelSession::AcquireSlot() {
     }
     if (ready) {
       pool_->ClearPostFences(slot_id);
+      last_error_.store(metrics::TransportError::kOk,
+                        std::memory_order_relaxed);
       return slot_id;
     }
     pool_->ReleaseSlot(slot_id, NvSciSyncFence{});
   }
+  std::lock_guard<std::mutex> lock(mutex_);
+  ++pool_exhausted_events_;
+  RecordError(metrics::TransportError::kPoolExhausted);
   return -1;
 }
 
@@ -86,6 +124,12 @@ void GpuChannelSession::UnregisterConsumer(uint64_t consumer_id) {
         std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
     quarantined.pending_consumers = std::move(it->second.pending_consumers);
     quarantined_slots_.push_back(std::move(quarantined));
+    ++consumer_lost_events_;
+    ++quarantined_events_;
+    if (metric_) {
+      metric_->RecordGpuConsumerLost(1);
+      metric_->RecordGpuQuarantine(1);
+    }
     it = in_flight_slots_.erase(it);
   }
 }
@@ -99,6 +143,8 @@ bool GpuChannelSession::OnPublish(int slot_id, const NvSciSyncFence& prefence,
                                   GpuTransportPacket* out_packet,
                                   bool require_consumer) {
   if (!pool_ || slot_id < 0 || !out_packet) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    RecordError(metrics::TransportError::kInvalidArgument);
     return false;
   }
 
@@ -109,6 +155,8 @@ bool GpuChannelSession::OnPublish(int slot_id, const NvSciSyncFence& prefence,
 
   const int32_t consumer_count = static_cast<int32_t>(consumers_.size());
   if (require_consumer && consumer_count == 0) {
+    ++no_consumer_drops_;
+    RecordError(metrics::TransportError::kNoConsumer);
     return false;
   }
   // If no consumers registered, mark ref_count = 1 so slot can be released
@@ -116,8 +164,10 @@ bool GpuChannelSession::OnPublish(int slot_id, const NvSciSyncFence& prefence,
   const int32_t effective_ref = (consumer_count > 0) ? consumer_count : 1;
 
   if (!pool_->MarkInUse(slot_id, effective_ref)) {
+    RecordError(metrics::TransportError::kInvalidArgument);
     return false;
   }
+  last_error_.store(metrics::TransportError::kOk, std::memory_order_relaxed);
 
   seq_num_++;
   out_packet->channel_id = channel_id_;
@@ -160,6 +210,10 @@ bool GpuChannelSession::CancelPublish(int slot_id, uint64_t seq_num) {
     pool_->ReleaseSlot(slot_id, rollback_fence);
   }
   in_flight_slots_.erase(it);
+  ++cancel_rollbacks_;
+  if (metric_) {
+    metric_->RecordGpuPublishRollback(1);
+  }
   return true;
 }
 
@@ -167,6 +221,8 @@ bool GpuChannelSession::OnCompletion(const GpuCompletionPacket& packet) {
   if (!pool_ || packet.channel_id != channel_id_ ||
       packet.session_id != session_id_ ||
       !packet.postfence.IsValid()) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    ++stale_completions_;
     return false;
   }
 
@@ -182,16 +238,19 @@ bool GpuChannelSession::OnCompletion(const GpuCompletionPacket& packet) {
         return true;
       }
     }
+    ++stale_completions_;
     return false;
   }
 
   // Enforce strict non-zero sequence matching to prevent race conditions
   if (packet.seq_num == 0 || it->second.seq_num == 0 ||
       packet.seq_num != it->second.seq_num) {
+    ++stale_completions_;
     return false;
   }
 
   if (it->second.pending_consumers.erase(packet.consumer_id) == 0) {
+    ++stale_completions_;
     return false;  // Already completed or unknown consumer
   }
 
@@ -233,6 +292,12 @@ size_t GpuChannelSession::ReapHungSlots(uint64_t timeout_ns) {
 
       it = in_flight_slots_.erase(it);
       ++reaped;
+      ++quarantined_events_;
+      if (metric_) {
+        metric_->RecordGpuQuarantine(1);
+        metric_->RecordGpuFenceTimeout(1);
+        metric_->RecordTransportError(metrics::TransportError::kFenceTimeout);
+      }
     } else {
       ++it;
     }

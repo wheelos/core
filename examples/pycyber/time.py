@@ -28,7 +28,7 @@ def test_time():
     print(ct.to_nsec())
     ftime = ct.now().to_sec()
     print(ftime)
-    time.sleep(1)
+    time.sleep(0.05)
     ftime = cyber_time.Time.now().to_sec()
     print(ftime)
     ftime = cyber_time.Time.mono_time().to_sec()

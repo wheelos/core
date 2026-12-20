@@ -41,7 +41,7 @@ docker build --target build \
   --build-arg TEST_UID="$(id -u)" \
   --build-arg TEST_GID="$(id -g)" \
   -t wheelos-core-validation:x86_64 \
-  -f docker/test.dockerfile .
+  -f docker/Dockerfile .
 ```
 
 Run as the invoking non-root UID/GID. Use unlimited memlock for shared-memory,

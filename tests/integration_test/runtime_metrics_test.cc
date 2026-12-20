@@ -48,7 +48,7 @@ template <typename Predicate>
 bool WaitUntil(Predicate&& predicate, metrics::TimePoint deadline) {
   while (metrics::Clock::now() < deadline) {
     if (predicate()) return true;
-    std::this_thread::yield();
+    std::this_thread::sleep_for(1ms);
   }
   return predicate();
 }

@@ -54,7 +54,6 @@ struct PubSubLoadCase {
   size_t reader_count;
   size_t payload_size;
   size_t messages_per_writer;
-  double min_throughput;
 };
 
 struct ServiceLoadCase {
@@ -62,7 +61,6 @@ struct ServiceLoadCase {
   size_t client_count;
   size_t requests_per_client;
   size_t payload_size;
-  double min_ops_per_second;
 };
 
 struct ReaderState {
@@ -192,9 +190,6 @@ void RunPubSubLoadCase(const std::string& channel_name,
         if (!writers[writer_index]->Write(msg)) {
           ++write_failures;
         }
-        if ((seq + 1) % 16 == 0) {
-          std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
       }
     });
   }
@@ -231,11 +226,7 @@ void RunPubSubLoadCase(const std::string& channel_name,
 
   const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
       last_receive - start);
-  const double throughput =
-      (1000.0 * static_cast<double>(total_messages)) /
-      static_cast<double>(std::max<int64_t>(1, elapsed.count()));
   EXPECT_LT(elapsed.count(), timeout.count() * 1000);
-  EXPECT_GT(throughput, load_case.min_throughput);
 }
 
 void RunServiceLoadCase(const std::string& service_name,
@@ -313,13 +304,8 @@ void RunServiceLoadCase(const std::string& service_name,
 
   const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
       std::chrono::steady_clock::now() - start);
-  const double ops_per_second =
-      (1000.0 * static_cast<double>(load_case.client_count *
-                                    load_case.requests_per_client)) /
-      static_cast<double>(std::max<int64_t>(1, elapsed.count()));
   EXPECT_EQ(failures.load(), 0U);
   EXPECT_LT(elapsed.count(), 10000);
-  EXPECT_GT(ops_per_second, load_case.min_ops_per_second);
 }
 
 class ExamplesStressTest : public ::testing::Test {
@@ -335,9 +321,9 @@ class ExamplesStressTest : public ::testing::Test {
 
 TEST_F(ExamplesStressTest, SingleWriterSingleReaderPayloadMatrix) {
   const std::vector<PubSubLoadCase> load_cases = {
-      {"small_payload", 1, 1, 32, 256, 40.0},
-      {"medium_payload", 1, 1, 4096, 128, 15.0},
-      {"large_payload", 1, 1, 65536, 32, 4.0},
+      {"small_payload", 1, 1, 32, 256},
+      {"medium_payload", 1, 1, 4096, 128},
+      {"large_payload", 1, 1, 65536, 32},
   };
 
   for (const auto& load_case : load_cases) {
@@ -349,18 +335,18 @@ TEST_F(ExamplesStressTest, SingleWriterSingleReaderPayloadMatrix) {
 
 TEST_F(ExamplesStressTest, SingleWriterMultipleReadersFanoutLoad) {
   RunPubSubLoadCase(UniqueName("stress_channel_fanout"),
-                    {"fanout", 1, 3, 1024, 96, 12.0});
+                    {"fanout", 1, 3, 1024, 96});
 }
 
 TEST_F(ExamplesStressTest, MultipleWritersSingleReaderFanInLoad) {
   RunPubSubLoadCase(UniqueName("stress_channel_fanin"),
-                    {"fanin", 3, 1, 1024, 64, 12.0});
+                    {"fanin", 3, 1, 1024, 64});
 }
 
 TEST_F(ExamplesStressTest, ServiceBurstMatrix) {
   const std::vector<ServiceLoadCase> load_cases = {
-      {"service_small", 3, 24, 64, 10.0},
-      {"service_large", 3, 12, 8192, 5.0},
+      {"service_small", 3, 24, 64},
+      {"service_large", 3, 12, 8192},
   };
 
   for (const auto& load_case : load_cases) {

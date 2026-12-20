@@ -79,9 +79,20 @@ and `output` directories are left intact and are not automatically migrated.
 Commands run as the invoking UID/GID with private IPC; the container briefly
 bootstraps that identity as root, then drops privileges.
 
-After building a runtime, explicitly source its `bin/setup.bash` in each
-shell, just as for an installed product. Entering a container does not select
-or start a runtime.
+In `dev` mode, interactive shells automatically source
+`/workspace/bazel-bin/core/bin/setup.bash` when it exists (managed in the
+persistent container `HOME/.bashrc`). After the very first build, source it
+once in the current terminal or open a new container shell; subsequent rebuilds
+do not need re-sourcing. Non-interactive commands (`bash -c ...`) and `test`
+mode do not auto-source a runtime. For an installed product or a standalone
+example runtime, source its `bin/setup.bash` explicitly.
+
+Inside containers, `bazel` resolves to `scripts/testing/bazel` (prepended to
+`PATH`), which binds `/cache/output`, `/cache/repository`, `/cache/disk`, and
+`/cache/distdir` automatically. Release and validation scripts under
+`scripts/release/` require `git`; run them in `CORE_MODE=test`. Containers use
+private IPC, 1 GiB shared memory, unlimited memlock, and `seccomp=unconfined`
+for `io_uring`.
 
 For isolated E2E, pull the runtime image as well as the CPU test image:
 
@@ -109,7 +120,8 @@ bash docker/build_docker.sh test-runtime
 
 For native ARM64 test CI, use `test-cpu-arm64` and `test-runtime-arm64`.
 These targets produce `test-aarch64-22.04-cpu` and
-`test-runtime-aarch64-22.04-cpu`; they require native ARM validation.
+`test-runtime-aarch64-22.04-cpu`; they require native ARM validation and are not
+currently published in the Aliyun registry (build them locally on ARM64).
 
 Set `CORE_IMAGE_REPO` for a different local image repository, or
 `CORE_RELEASE_VERSION` for versioned platform-specific tags. Test and

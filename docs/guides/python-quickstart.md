@@ -41,11 +41,11 @@ python3 my_demo.py
 
 ## Option 2: Unified runtime and repository examples
 
-Inside the Core Ubuntu container, build and source the CPU example runtime:
+Inside the Core Ubuntu container, build the single development runtime:
 
 ```bash
-bazel build //examples:robot
-source bazel-bin/examples/robot/bin/setup.bash
+bazel build //:core
+source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
 "$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" time
 ```
 

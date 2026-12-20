@@ -108,6 +108,7 @@ cc_library(
         ":nvsci_buf_pool",
         ":nvsci_sync_engine",
         ":nvsci_types",
+        "//cyber/metrics",
     ],
 )
 
