@@ -30,6 +30,7 @@
 #include "cyber/message/raw_message.h"
 #include "cyber/node/node.h"
 #include "cyber/node/writer.h"
+#include "cyber/proto/clock.pb.h"
 #include "cyber/record/record_reader.h"
 #include "cyber/tools/cyber_recorder/play/play_param.h"
 #include "cyber/tools/cyber_recorder/play/play_task_buffer.h"
@@ -62,6 +63,9 @@ class PlayTaskProducer {
 
   const PlayParam& play_param() const { return play_param_; }
   bool is_stopped() const { return is_stopped_.load(); }
+  std::shared_ptr<Writer<proto::Clock>> clock_writer() const {
+    return clock_writer_;
+  }
 
  private:
   bool ReadRecordInfo();
@@ -79,6 +83,7 @@ class PlayTaskProducer {
   NodePtr node_;
   WriterMap writers_;
   PodWriterMap pod_writers_;
+  std::shared_ptr<Writer<proto::Clock>> clock_writer_;
   MessageTypeMap msg_types_;
   MessageProtoDescMap msg_proto_descs_;
   std::vector<RecordReaderPtr> record_readers_;

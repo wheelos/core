@@ -172,6 +172,56 @@ TEST(RecordTest, TestReaderOrder) {
   ASSERT_FALSE(remove(kTestFile));
 }
 
+TEST(RecordTest, TestIndexSeekToLateChunkAndReset) {
+  const std::string seek_file = "record_reader_seek_test.record";
+  constexpr uint64_t kBaseNs = 10000000000ULL;
+  constexpr uint64_t kStepNs = 100000000ULL;  // 100ms
+  constexpr uint32_t kTotalMsgs = 60;
+  const std::string payload(512, 'S');
+  {
+    proto::Header hdr =
+        HeaderBuilder::GetHeaderWithChunkParams(1000000000ULL, 1024);
+    hdr.set_segment_interval(0);
+    hdr.set_segment_raw_size(0);
+    RecordWriter writer(hdr);
+    ASSERT_TRUE(writer.Open(seek_file));
+    ASSERT_TRUE(writer.WriteChannel(kChannelName1, kMessageType1, kProtoDesc));
+    for (uint32_t i = 0; i < kTotalMsgs; ++i) {
+      ASSERT_TRUE(writer.WriteMessage(
+          kChannelName1, payload + std::to_string(i), kBaseNs + i * kStepNs));
+    }
+    writer.Close();
+  }
+
+  RecordReader reader(seek_file);
+  ASSERT_TRUE(reader.IsValid());
+  ASSERT_GT(reader.ChunkIndexSize(), 5U);
+  EXPECT_TRUE(reader.IsChunkIndexSorted());
+
+  const uint64_t seek_begin = kBaseNs + 55 * kStepNs;
+  RecordMessage msg;
+  uint32_t got = 0;
+  while (reader.ReadMessage(&msg, seek_begin)) {
+    EXPECT_EQ(kBaseNs + (55 + got) * kStepNs, msg.time);
+    EXPECT_EQ(payload + std::to_string(55 + got), msg.content);
+    ++got;
+  }
+  EXPECT_EQ(5U, got);
+  EXPECT_TRUE(reader.UsedIndexSeek());
+
+  // Reset and seek to a different window cleanly.
+  reader.Reset();
+  const uint64_t mid_begin = kBaseNs + 20 * kStepNs;
+  const uint64_t mid_end = kBaseNs + 22 * kStepNs;
+  got = 0;
+  while (reader.ReadMessage(&msg, mid_begin, mid_end)) {
+    EXPECT_EQ(kBaseNs + (20 + got) * kStepNs, msg.time);
+    ++got;
+  }
+  EXPECT_EQ(3U, got);
+  EXPECT_EQ(0, remove(seek_file.c_str()));
+}
+
 }  // namespace record
 }  // namespace cyber
 }  // namespace apollo

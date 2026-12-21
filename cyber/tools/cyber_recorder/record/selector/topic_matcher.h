@@ -15,6 +15,7 @@
 #ifndef CYBER_TOOLS_CYBER_RECORDER_TOPIC_MATCHER_H_
 #define CYBER_TOOLS_CYBER_RECORDER_TOPIC_MATCHER_H_
 
+#include <regex>
 #include <string>
 
 #include "cyber/tools/cyber_recorder/record/selector/selector_match_type.h"
@@ -22,6 +23,21 @@
 namespace apollo {
 namespace cyber {
 namespace record {
+
+class CompiledTopicMatcher {
+ public:
+  CompiledTopicMatcher(SelectorMatchType match_type,
+                       std::string match_expression);
+
+  bool Matches(const std::string& topic) const;
+  bool valid() const { return valid_; }
+
+ private:
+  SelectorMatchType match_type_;
+  std::string expression_;
+  std::regex regex_;
+  bool valid_ = true;
+};
 
 bool TopicMatchesRule(SelectorMatchType match_type,
                       const std::string& match_expression,

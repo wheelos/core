@@ -16,6 +16,7 @@ evidence; keep task procedures in `../skills/` and temporary work in `../notes/`
 - [Multi-sensor time sync detailed design](design/time-sync-detailed-design.md)
 - [Record io_uring migration](design/record-io-uring-migration.md)
 - [POD versus protobuf benchmark](design/pod-iceoryx-vs-protobuf-benchmark.md)
+- [Transport locking and zero-copy safety](design/transport-locking-and-zero-copy-safety.md)
 - [Runtime contract rollout](design/runtime-contract-rollout-plan.md)
 - [Runtime metrics plan](design/runtime-metrics-plan.md)
 - [Runtime metrics usage](design/runtime-metrics-usage.md)

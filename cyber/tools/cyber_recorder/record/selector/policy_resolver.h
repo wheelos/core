@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "cyber/tools/cyber_recorder/record/selector/selector_match_type.h"
+#include "cyber/tools/cyber_recorder/record/selector/topic_matcher.h"
 
 namespace apollo {
 namespace cyber {
@@ -61,6 +62,7 @@ class PolicyResolver {
 
  private:
   PolicyResolverConfig config_;
+  std::vector<CompiledTopicMatcher> matchers_;
 };
 
 }  // namespace record

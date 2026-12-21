@@ -16,6 +16,7 @@
 
 #include "cyber/tools/cyber_recorder/record/core/recorder.h"
 
+#include <filesystem>
 #include <stdexcept>
 
 #include "cyber/common/log.h"
@@ -134,7 +135,9 @@ bool Recorder::Stop() {
   }
   subscription_set_.Clear();
   WaitForReaderCallbacks();
-  writer_->Close();
+  if (writer_ != nullptr) {
+    writer_->Close();
+  }
   node_.reset();
   if (display_thread_ && display_thread_->joinable()) {
     display_thread_->join();
@@ -146,45 +149,56 @@ bool Recorder::Stop() {
 }
 
 void Recorder::TopologyCallback(const ChangeMsg& change_message) {
-  ADEBUG << "ChangeMsg in Topology Callback:" << std::endl
-         << change_message.ShortDebugString();
-  if (change_message.role_type() != apollo::cyber::proto::ROLE_WRITER) {
-    ADEBUG << "Change message role type is not ROLE_WRITER.";
+  if (change_message.operate_type() != apollo::cyber::proto::OPT_JOIN) {
     return;
   }
-  const RoleAttributes role_attr = change_message.role_attr();
-  auto self = shared_from_this();
+  if (change_message.role_type() != apollo::cyber::proto::ROLE_WRITER) {
+    return;
+  }
+  const RoleAttributes& role_attr = change_message.role_attr();
+  if (node_ != nullptr && role_attr.node_name() == node_->Name()) {
+    return;
+  }
   {
     std::lock_guard<std::mutex> lock(topology_task_mutex_);
-    if (is_stopping_.load()) {
+    if (is_stopping_.load() || topology_worker_stop_) {
       return;
     }
-    ++pending_topology_tasks_;
+    if (topology_queue_.size() >= kMaxTopologyQueueSize) {
+      AWARN << "Recorder topology queue full, dropping event for channel: "
+            << role_attr.channel_name();
+      return;
+    }
+    topology_queue_.push_back(role_attr);
   }
-  auto completion = std::shared_ptr<void>(
-      nullptr, [self](void*) { self->CompleteTopologyTask(); });
-  try {
-    // Run writer discovery/reader creation off the 2 MiB croutine stack because
-    // initializing transports such as Iceoryx PoshRuntime performs blocking
-    // IPC and can exceed coroutine stack limits.
-    std::thread([self, role_attr, completion]() {
-      self->FindNewChannel(role_attr);
-    }).detach();
-  } catch (const std::exception& e) {
-    AERROR << "Failed to spawn recorder topology thread: " << e.what();
-    return;
-  } catch (...) {
-    AERROR << "Failed to spawn recorder topology thread.";
-    return;
-  }
+  topology_task_condition_.notify_one();
 }
 
-void Recorder::CompleteTopologyTask() {
-  {
-    std::lock_guard<std::mutex> lock(topology_task_mutex_);
-    --pending_topology_tasks_;
+void Recorder::TopologyWorkerLoop() {
+  // Run writer discovery/reader creation off the 2 MiB croutine stack because
+  // initializing transports such as Iceoryx PoshRuntime performs blocking
+  // IPC and can exceed coroutine stack limits.
+  while (true) {
+    RoleAttributes role_attr;
+    {
+      std::unique_lock<std::mutex> lock(topology_task_mutex_);
+      topology_task_condition_.wait(lock, [this]() {
+        return topology_worker_stop_ || !topology_queue_.empty();
+      });
+      if (topology_worker_stop_ && topology_queue_.empty()) {
+        break;
+      }
+      role_attr = std::move(topology_queue_.front());
+      topology_queue_.pop_front();
+      topology_task_active_ = true;
+    }
+    FindNewChannel(role_attr);
+    {
+      std::lock_guard<std::mutex> lock(topology_task_mutex_);
+      topology_task_active_ = false;
+    }
+    topology_task_condition_.notify_all();
   }
-  topology_task_condition_.notify_all();
 }
 
 void Recorder::FindNewChannel(const RoleAttributes& role_attr) {
@@ -228,8 +242,21 @@ void Recorder::FindNewChannel(const RoleAttributes& role_attr) {
     subscription_set_.Unsubscribe(role_attr.channel_name());
     return;
   }
+  const auto resolved_policy = policy_resolver_.Resolve(role_attr.channel_name());
+  if (resolved_policy.has_conflict) {
+    conflict_warning_emitter_.WarnPolicyConflict(
+        role_attr.channel_name(), resolved_policy.selected_rule,
+        resolved_policy.shadowed_rules);
+  }
+  if (!resolved_policy.policy.compression.empty() &&
+      resolved_policy.policy.compression != "none") {
+    AWARN << "Recorder compression='" << resolved_policy.policy.compression
+          << "' for channel '" << role_attr.channel_name()
+          << "' is not yet implemented; recording uncompressed.";
+  }
   if (!EnsureSubscriptionReader(role_attr.channel_name(),
-                                role_attr.message_type())) {
+                                role_attr.message_type(), proto_desc,
+                                resolved_policy)) {
     AERROR << "init reader fail, channel:" << role_attr.channel_name();
   }
 }
@@ -245,11 +272,19 @@ bool Recorder::InitReadersImpl() {
     FindNewChannel(role_attr);
   }
 
+  {
+    std::lock_guard<std::mutex> lock(topology_task_mutex_);
+    topology_worker_stop_ = false;
+    topology_queue_.clear();
+  }
+  topology_worker_ = std::thread([this]() { TopologyWorkerLoop(); });
+
   // listen new writers in future
   change_conn_ = channel_manager->AddChangeListener(
       std::bind(&Recorder::TopologyCallback, this, std::placeholders::_1));
   if (!change_conn_.IsConnected()) {
     AERROR << "change connection is not connected";
+    FreeReadersImpl();
     return false;
   }
   return true;
@@ -260,28 +295,41 @@ bool Recorder::FreeReadersImpl() {
       TopologyManager::Instance()->channel_manager();
 
   channel_manager->RemoveChangeListener(change_conn_);
-  std::unique_lock<std::mutex> lock(topology_task_mutex_);
-  topology_task_condition_.wait(
-      lock, [this]() { return pending_topology_tasks_ == 0; });
+  {
+    std::lock_guard<std::mutex> lock(topology_task_mutex_);
+    topology_worker_stop_ = true;
+    topology_queue_.clear();
+  }
+  topology_task_condition_.notify_all();
+  if (topology_worker_.joinable()) {
+    topology_worker_.join();
+  }
 
   return true;
 }
 
-bool Recorder::EnsureSubscriptionReader(const std::string& channel_name,
-                                        const std::string& message_type) {
+bool Recorder::EnsureSubscriptionReader(
+    const std::string& channel_name, const std::string& message_type,
+    const std::string& proto_desc, const ResolvedPolicy& resolved_policy) {
   try {
     std::weak_ptr<Recorder> weak_this = shared_from_this();
-    const bool is_pod = message_type == transport::PodMessage::TypeName();
+    const bool is_pod =
+        message_type == transport::PodMessage::TypeName() ||
+        transport::IsPodSchemaDescriptor(proto_desc);
+    const TopicPolicy policy = resolved_policy.policy;
+    auto channel_written = std::make_shared<std::atomic<bool>>(false);
+    auto qos_state = std::make_shared<PerChannelQosState>();
     return subscription_set_.EnsureSubscribed(
-        channel_name, [this, weak_this, channel_name, is_pod]()
-                          -> std::shared_ptr<ReaderBase> {
+        channel_name, [this, weak_this, channel_name, is_pod, policy,
+                       channel_written,
+                       qos_state]() -> std::shared_ptr<ReaderBase> {
           ReaderConfig config;
           config.channel_name = channel_name;
           config.pending_queue_size =
               gflags::Int32FromEnv("CYBER_PENDING_QUEUE_SIZE", 50);
           if (is_pod) {
             auto callback =
-                [weak_this, channel_name](
+                [weak_this, channel_name, policy, channel_written, qos_state](
                     const std::shared_ptr<transport::PodMessage>& pod_message) {
                   auto share_this = weak_this.lock();
                   if (!share_this || pod_message == nullptr) {
@@ -293,7 +341,8 @@ bool Recorder::EnsureSubscriptionReader(const std::string& channel_name,
                            << channel_name;
                     return;
                   }
-                  share_this->ReaderCallback(raw_message, channel_name);
+                  share_this->ReaderCallback(raw_message, channel_name, policy,
+                                             channel_written, qos_state);
                 };
             auto reader =
                 node_->CreateReader<transport::PodMessage>(config, callback);
@@ -302,13 +351,15 @@ bool Recorder::EnsureSubscriptionReader(const std::string& channel_name,
             }
             return reader;
           }
-          auto callback = [weak_this, channel_name](
+          auto callback = [weak_this, channel_name, policy, channel_written,
+                           qos_state](
                               const std::shared_ptr<RawMessage>& raw_message) {
             auto share_this = weak_this.lock();
             if (!share_this) {
               return;
             }
-            share_this->ReaderCallback(raw_message, channel_name);
+            share_this->ReaderCallback(raw_message, channel_name, policy,
+                                       channel_written, qos_state);
           };
           auto reader = node_->CreateReader<RawMessage>(config, callback);
           if (reader == nullptr) {
@@ -322,8 +373,11 @@ bool Recorder::EnsureSubscriptionReader(const std::string& channel_name,
   }
 }
 
-void Recorder::ReaderCallback(const std::shared_ptr<RawMessage>& message,
-                              const std::string& channel_name) {
+void Recorder::ReaderCallback(
+    const std::shared_ptr<RawMessage>& message, const std::string& channel_name,
+    const TopicPolicy& policy,
+    const std::shared_ptr<std::atomic<bool>>& channel_written,
+    const std::shared_ptr<PerChannelQosState>& qos_state) {
   {
     std::lock_guard<std::mutex> lock(reader_callback_mutex_);
     if (!is_started_.load() || is_stopping_.load()) {
@@ -334,7 +388,8 @@ void Recorder::ReaderCallback(const std::shared_ptr<RawMessage>& message,
   }
 
   try {
-    ReaderCallbackImpl(message, channel_name);
+    ReaderCallbackImpl(message, channel_name, policy, channel_written,
+                       qos_state);
   } catch (...) {
     CompleteReaderCallback();
     throw;
@@ -343,48 +398,48 @@ void Recorder::ReaderCallback(const std::shared_ptr<RawMessage>& message,
 }
 
 void Recorder::ReaderCallbackImpl(
-    const std::shared_ptr<RawMessage>& message,
-    const std::string& channel_name) {
+    const std::shared_ptr<RawMessage>& message, const std::string& channel_name,
+    const TopicPolicy& policy,
+    const std::shared_ptr<std::atomic<bool>>& channel_written,
+    const std::shared_ptr<PerChannelQosState>& qos_state) {
   if (message == nullptr) {
     AERROR << "message is nullptr, channel: " << channel_name;
     return;
   }
 
-  if (!subscription_set_.Contains(channel_name)) {
-    return;
-  }
-
   const uint64_t record_time_ns = Time::Now().ToNanosecond();
-  message_time_.store(record_time_ns);
-  const auto resolved_policy = policy_resolver_.Resolve(channel_name);
-  if (resolved_policy.has_conflict) {
-    conflict_warning_emitter_.WarnPolicyConflict(
-        channel_name, resolved_policy.selected_rule,
-        resolved_policy.shadowed_rules);
+  message_time_.store(record_time_ns, std::memory_order_relaxed);
+  QosFilterDecision filter_decision;
+  filter_decision.compression = policy.compression;
+  if (policy.max_rate_hz > 0.0 || policy.drop_message_size_bytes > 0 ||
+      policy.max_bandwidth_bytes_per_sec > 0) {
+    std::lock_guard<std::mutex> lock(qos_state->mutex);
+    filter_decision = QosStatefulFilter::EvaluateChannel(
+        message->message.size(), record_time_ns, policy, &qos_state->state);
   }
-  const auto filter_decision = qos_stateful_filter_.Evaluate(
-      channel_name, message->message.size(), record_time_ns,
-      resolved_policy.policy);
   if (!filter_decision.should_record) {
     if (filter_decision.dropped_by_size) {
-      dropped_message_count_.fetch_add(1);
+      dropped_message_count_.fetch_add(1, std::memory_order_relaxed);
     }
     if (filter_decision.throttled_by_rate ||
         filter_decision.throttled_by_bandwidth) {
-      throttled_message_count_.fetch_add(1);
+      throttled_message_count_.fetch_add(1, std::memory_order_relaxed);
     }
     return;
   }
-  if (!EnsureChannelWritten(channel_name)) {
-    AERROR << "write channel metadata fail, channel: " << channel_name;
-    return;
+  if (!channel_written->load(std::memory_order_acquire)) {
+    if (!EnsureChannelWritten(channel_name)) {
+      AERROR << "write channel metadata fail, channel: " << channel_name;
+      return;
+    }
+    channel_written->store(true, std::memory_order_release);
   }
   if (!writer_->WriteMessage(channel_name, message, record_time_ns)) {
     AERROR << "write data fail, channel: " << channel_name;
     return;
   }
 
-  message_count_.fetch_add(1);
+  message_count_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Recorder::CompleteReaderCallback() {
@@ -402,13 +457,35 @@ void Recorder::WaitForReaderCallbacks() {
 }
 
 void Recorder::ShowProgress() {
+  const uint64_t min_free_mb = min_free_disk_mb_.load(std::memory_order_relaxed);
+  const std::filesystem::path output_dir =
+      std::filesystem::path(output_).has_parent_path()
+          ? std::filesystem::path(output_).parent_path()
+          : std::filesystem::current_path();
+  uint32_t disk_check_tick = 0;
+
   while (is_started_.load() && !is_stopping_.load()) {
-    std::cout << "\r[RUNNING]  Record Time: " << std::setprecision(3)
-              << message_time_.load() / 1000000000
+    if (min_free_mb > 0 && (disk_check_tick++ % 10 == 0)) {
+      std::error_code ec;
+      const auto info = std::filesystem::space(output_dir, ec);
+      if (!ec && info.available < min_free_mb * 1024ULL * 1024ULL) {
+        AERROR << "Low disk space (" << (info.available / (1024ULL * 1024ULL))
+               << " MiB free < " << min_free_mb
+               << " MiB threshold); stopping recorder.";
+        low_disk_triggered_.store(true, std::memory_order_release);
+        break;
+      }
+    }
+    std::cout << "\r[RUNNING]  Record Time: " << std::fixed
+              << std::setprecision(3)
+              << static_cast<double>(message_time_.load(std::memory_order_relaxed)) /
+                     1e9
               << "    Progress: " << ChannelCount() << " channels, "
-              << message_count_.load() << " messages, "
-              << dropped_message_count_.load() << " dropped, "
-              << throttled_message_count_.load() << " throttled";
+              << message_count_.load(std::memory_order_relaxed) << " messages, "
+              << dropped_message_count_.load(std::memory_order_relaxed)
+              << " dropped, "
+              << throttled_message_count_.load(std::memory_order_relaxed)
+              << " throttled";
     std::cout.flush();
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   }

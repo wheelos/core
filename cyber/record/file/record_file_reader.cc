@@ -36,6 +36,10 @@ RecordFileReader::RecordFileReader() = default;
 RecordFileReader::~RecordFileReader() { Close(); }
 
 bool RecordFileReader::Open(const std::string& path) {
+  return Open(path, OpenMode::kStreaming);
+}
+
+bool RecordFileReader::Open(const std::string& path, OpenMode mode) {
   std::lock_guard<std::mutex> lock(mutex_);
   path_ = path;
   if (!::apollo::cyber::common::PathExists(path_)) {
@@ -49,25 +53,32 @@ bool RecordFileReader::Open(const std::string& path) {
     return false;
   }
 
-  const int ring_result = io_uring_queue_init(256, &ring_, 0);
-  if (ring_result < 0) {
-    AWARN << "io_uring_queue_init unavailable, using synchronous reads, file: "
-          << path_ << ", error: " << std::strerror(-ring_result);
-  } else {
-    ring_initialized_ = true;
+  const bool lightweight = (mode == OpenMode::kLightweight);
+  const int slot_count = lightweight ? 1 : kSlotCount;
+  slot_size_ = lightweight ? kLightweightSlotSize : kSlotSize;
+  prefetch_depth_ = lightweight ? 1 : kPrefetchDepth;
+
+  if (!lightweight) {
+    const int ring_result = io_uring_queue_init(256, &ring_, 0);
+    if (ring_result < 0) {
+      AWARN << "io_uring_queue_init unavailable, using synchronous reads, file: "
+            << path_ << ", error: " << std::strerror(-ring_result);
+    } else {
+      ring_initialized_ = true;
+    }
   }
 
-  slots_.resize(kSlotCount);
-  registered_iovecs_.resize(kSlotCount);
-  for (int i = 0; i < kSlotCount; ++i) {
+  slots_.resize(slot_count);
+  registered_iovecs_.resize(slot_count);
+  for (int i = 0; i < slot_count; ++i) {
     void* memory = nullptr;
-    if (posix_memalign(&memory, 4096, kSlotSize) != 0) {
+    if (posix_memalign(&memory, 4096, slot_size_) != 0) {
       AERROR << "Allocate slot memory failed, slot: " << i;
       Close();
       return false;
     }
     slots_[i].data = reinterpret_cast<char*>(memory);
-    slots_[i].capacity = kSlotSize;
+    slots_[i].capacity = slot_size_;
     slots_[i].state = BufferSlot::State::FREE;
     registered_iovecs_[i].iov_base = slots_[i].data;
     registered_iovecs_[i].iov_len = slots_[i].capacity;
@@ -168,7 +179,7 @@ bool RecordFileReader::SetPosition(uint64_t target_pos) {
 }
 
 void RecordFileReader::FillReadWindow() {
-  while (!reached_physical_eof_ && in_flight_reads_ < kPrefetchDepth) {
+  while (!reached_physical_eof_ && in_flight_reads_ < prefetch_depth_) {
     int free_slot = -1;
     for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {
       if (slots_[i].state == BufferSlot::State::FREE) {
@@ -182,7 +193,7 @@ void RecordFileReader::FillReadWindow() {
     if (!SubmitRead(free_slot, next_submit_offset_)) {
       break;
     }
-    next_submit_offset_ += kSlotSize;
+    next_submit_offset_ += slot_size_;
   }
 }
 
@@ -284,7 +295,7 @@ bool RecordFileReader::PollCompletions(bool wait_for_one, bool* completed) {
 bool RecordFileReader::EnsureCurrentSlot() {
   const uint64_t expected_slot_base =
       stream_base_offset_ +
-      ((logical_offset_ - stream_base_offset_) / kSlotSize) * kSlotSize;
+      ((logical_offset_ - stream_base_offset_) / slot_size_) * slot_size_;
 
   if (current_slot_index_ >= 0) {
     auto& slot = slots_[current_slot_index_];
@@ -395,6 +406,15 @@ bool RecordFileReader::Reset() {
   return true;
 }
 
+bool RecordFileReader::SeekTo(uint64_t target_pos) {
+  if (!SetPosition(target_pos)) {
+    AERROR << "Seek position fail, file: " << path_ << ", pos: " << target_pos;
+    return false;
+  }
+  end_of_file_ = false;
+  return true;
+}
+
 bool RecordFileReader::ReadHeader() {
   Section section;
   if (!ReadSection(&section)) {
@@ -477,6 +497,19 @@ bool RecordFileReader::SkipSection(int64_t size) {
       }
       return true;
     }
+  }
+  const uint64_t target_slot_base =
+      stream_base_offset_ +
+      ((target - stream_base_offset_) / slot_size_) * slot_size_;
+  if (ready_slots_by_offset_.find(target_slot_base) !=
+      ready_slots_by_offset_.end()) {
+    if (current_slot_index_ >= 0) {
+      slots_[current_slot_index_].state = BufferSlot::State::FREE;
+      current_slot_index_ = -1;
+      current_slot_pos_ = 0;
+    }
+    logical_offset_ = target;
+    return EnsureCurrentSlot();
   }
   return SetPosition(target);
 }

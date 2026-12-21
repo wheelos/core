@@ -81,6 +81,7 @@ void RtpsReceiver<M>::Enable(const RoleAttributes& opposite_attr) {
       this->attr_, opposite_attr,
       std::bind(&RtpsReceiver<M>::OnNewMessage, this, std::placeholders::_1,
                 std::placeholders::_2));
+  this->enabled_ = true;
 }
 
 template <typename M>

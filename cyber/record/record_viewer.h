@@ -19,8 +19,8 @@
 
 #include <cstddef>
 #include <limits>
-#include <map>
 #include <memory>
+#include <queue>
 #include <set>
 #include <string>
 #include <vector>
@@ -194,8 +194,24 @@ class RecordViewer {
   std::vector<RecordReaderPtr> readers_;
   std::vector<bool> readers_finished_;
 
+  struct BufferEntry {
+    uint64_t time = 0;
+    uint64_t seq = 0;
+    RecordMessage msg;
+  };
+  struct EntryGreater {
+    bool operator()(const BufferEntry& lhs, const BufferEntry& rhs) const {
+      if (lhs.time != rhs.time) {
+        return lhs.time > rhs.time;
+      }
+      return lhs.seq > rhs.seq;
+    }
+  };
+
   uint64_t curr_begin_time_ = 0;
-  std::multimap<uint64_t, std::shared_ptr<RecordMessage>> msg_buffer_;
+  uint64_t next_seq_ = 0;
+  std::priority_queue<BufferEntry, std::vector<BufferEntry>, EntryGreater>
+      msg_buffer_;
 
   const uint64_t kStepTimeNanoSec = 1000000000UL;  // 1 second
   const std::size_t kBufferMinSize = 128;

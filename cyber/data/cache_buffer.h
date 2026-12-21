@@ -60,7 +60,7 @@ class CacheBuffer {
     uint64_t pending = 0;
     if (tail_ > 0) {
       if (next_unread_ == 0) {
-        pending = 1;
+        pending = skip_initial_to_latest_ ? 1 : (tail_ - head_);
       } else {
         const auto first_unread = std::max(next_unread_, head_ + 1);
         if (tail_ >= first_unread) {

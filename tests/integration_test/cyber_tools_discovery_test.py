@@ -14,6 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json
 import os
 import pty
 import re
@@ -547,6 +548,23 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             )
             self.assertIn(channel_name, info.stdout)
 
+            info_json_proc = subprocess.run(
+                [
+                    _tool_path("cyber_recorder", "cyber_recorder"),
+                    "info",
+                    "--json",
+                    record_path,
+                ],
+                capture_output=True,
+                check=True,
+                text=True,
+                timeout=15,
+            )
+            rec_meta = json.loads(info_json_proc.stdout)
+            self.assertTrue(rec_meta["is_complete"])
+            self.assertGreater(rec_meta["message_number"], 0)
+            self.assertIn(channel_name, [c["name"] for c in rec_meta["channels"]])
+
             split_path = os.path.join(output_dir, "split.record")
             subprocess.run(
                 [
@@ -565,6 +583,23 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
             if not os.path.isfile(split_path):
                 split_path += ".00000"
             self.assertTrue(os.path.isfile(split_path))
+            split_meta = json.loads(
+                subprocess.run(
+                    [
+                        _tool_path("cyber_recorder", "cyber_recorder"),
+                        "info",
+                        "--json",
+                        split_path,
+                    ],
+                    capture_output=True,
+                    check=True,
+                    text=True,
+                    timeout=15,
+                ).stdout
+            )
+            self.assertTrue(split_meta["is_complete"])
+            self.assertEqual(split_meta["message_number"], rec_meta["message_number"])
+            self.assertIn(channel_name, [c["name"] for c in split_meta["channels"]])
 
             recovered_path = os.path.join(output_dir, "recovered.record")
             subprocess.run(
@@ -580,6 +615,27 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 timeout=15,
             )
             self.assertTrue(os.path.isfile(recovered_path))
+            recovered_meta = json.loads(
+                subprocess.run(
+                    [
+                        _tool_path("cyber_recorder", "cyber_recorder"),
+                        "info",
+                        "--json",
+                        recovered_path,
+                    ],
+                    capture_output=True,
+                    check=True,
+                    text=True,
+                    timeout=15,
+                ).stdout
+            )
+            self.assertTrue(recovered_meta["is_complete"])
+            self.assertEqual(
+                recovered_meta["message_number"], rec_meta["message_number"]
+            )
+            self.assertIn(
+                channel_name, [c["name"] for c in recovered_meta["channels"]]
+            )
 
             replayed = threading.Event()
             reader_node = cyber.Node("tools_replay_reader_" + suffix)
@@ -979,6 +1035,184 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertNotIn("SystemExit", result.stderr)
+
+    def test_cyber_diag_and_missing_target_exit_codes(self):
+        diag_proc = subprocess.run(
+            [
+                _tool_path("cyber_diag", "cyber_diag"),
+                "--check",
+                "env,ipc,net,disk",
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(0, diag_proc.returncode, diag_proc.stderr + diag_proc.stdout)
+        diag_payload = json.loads(diag_proc.stdout)
+        self.assertIn(diag_payload["status"], ("ok", "warn"))
+        self.assertGreater(diag_payload["summary"]["pass"], 0)
+
+        for cmd in (
+            [
+                _tool_path("cyber_channel", "cyber_channel"),
+                "info",
+                "/tests/nonexistent_channel",
+            ],
+            [
+                _tool_path("cyber_node", "cyber_node"),
+                "info",
+                "tests_nonexistent_node",
+            ],
+            [
+                _tool_path("cyber_service", "cyber_service"),
+                "info",
+                "tests_nonexistent_service",
+            ],
+        ):
+            missing = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=15
+            )
+            self.assertNotEqual(0, missing.returncode, f"expected nonzero for {cmd}")
+
+    def test_recorder_config_and_channel_find_e2e(self):
+        suffix = str(os.getpid())
+        keep_channel = "/tests/cfg/keep_" + suffix
+        drop_channel = "/tests/cfg/drop_" + suffix
+        output_dir = tempfile.mkdtemp(
+            prefix="cyber_recorder_cfg_e2e_",
+            dir=os.environ.get("TEST_TMPDIR"),
+        )
+        self.addCleanup(shutil.rmtree, output_dir, ignore_errors=True)
+        cfg_path = os.path.join(output_dir, "recorder.yaml")
+        with open(cfg_path, "w") as cfg:
+            cfg.write(
+                f"""version: 1
+subscription:
+  default_action: include
+  selectors:
+    - name: exclude_drop
+      match:
+        type: regex
+        pattern: "^/tests/cfg/drop_.*$"
+      action: exclude
+policies:
+  default:
+    policy:
+      compression: none
+"""
+            )
+        pub_keep = subprocess.Popen(
+            [
+                sys.executable,
+                os.path.abspath(__file__),
+                "--publisher",
+                "cfg_keep_pub_" + suffix,
+                keep_channel,
+                "cfg_keep_svc_" + suffix,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        pub_drop = subprocess.Popen(
+            [
+                sys.executable,
+                os.path.abspath(__file__),
+                "--publisher",
+                "cfg_drop_pub_" + suffix,
+                drop_channel,
+                "cfg_drop_svc_" + suffix,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        self.addCleanup(_terminate_process, pub_keep)
+        self.addCleanup(_terminate_process, pub_drop)
+        for p in (pub_keep, pub_drop):
+            ready, _, _ = select.select([p.stdout], [], [], 10)
+            self.assertTrue(ready, "publisher did not become ready")
+            self.assertEqual("READY", p.stdout.readline().strip())
+
+        find_proc = subprocess.run(
+            [
+                _tool_path("cyber_channel", "cyber_channel"),
+                "find",
+                "apollo.cyber.proto.ChatterBenchmark",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(0, find_proc.returncode, find_proc.stderr + find_proc.stdout)
+        self.assertIn(keep_channel, find_proc.stdout)
+
+        find_missing = subprocess.run(
+            [
+                _tool_path("cyber_channel", "cyber_channel"),
+                "find",
+                "apollo.test.DoesNotExist",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertNotEqual(0, find_missing.returncode)
+
+        rec_path = os.path.join(output_dir, "cfg.record")
+        with tempfile.TemporaryFile("w+") as rec_log:
+            rec = subprocess.Popen(
+                [
+                    _tool_path("cyber_recorder", "cyber_recorder"),
+                    "record",
+                    "--config",
+                    cfg_path,
+                    "-o",
+                    rec_path,
+                ],
+                stdout=rec_log,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            try:
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    rec_log.seek(0)
+                    if re.search(
+                        r"Progress:\s*[1-9]\d*\s+channels,\s*[1-9]\d*\s+messages",
+                        rec_log.read(),
+                    ):
+                        break
+                    time.sleep(0.1)
+                rec.send_signal(signal.SIGINT)
+                rec.wait(timeout=15)
+                self.assertEqual(0, rec.returncode)
+            finally:
+                if rec.poll() is None:
+                    rec.send_signal(signal.SIGINT)
+                    rec.wait(timeout=5)
+        if not os.path.isfile(rec_path):
+            rec_path += ".00000"
+        self.assertTrue(os.path.isfile(rec_path))
+        meta = json.loads(
+            subprocess.run(
+                [
+                    _tool_path("cyber_recorder", "cyber_recorder"),
+                    "info",
+                    "--json",
+                    rec_path,
+                ],
+                capture_output=True,
+                check=True,
+                text=True,
+                timeout=15,
+            ).stdout
+        )
+        recorded_channels = [c["name"] for c in meta["channels"]]
+        self.assertTrue(meta["is_complete"])
+        self.assertIn(keep_channel, recorded_channels)
+        self.assertNotIn(drop_channel, recorded_channels)
 
     def test_cyber_launch_binary_failure_is_nonzero(self):
         self.test_cyber_launch_required_child_failure_is_nonzero(binary=True)

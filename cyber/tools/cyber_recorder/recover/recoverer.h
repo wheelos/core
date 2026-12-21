@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "cyber/common/log.h"
@@ -47,7 +48,7 @@ class Recoverer {
   RecordFileWriter writer_;
   std::string input_file_;
   std::string output_file_;
-  std::vector<std::string> channel_vec_;
+  std::unordered_set<std::string> channel_set_;
 };
 
 }  // namespace record

@@ -38,8 +38,17 @@ Segment::Segment(uint64_t channel_id)
 bool Segment::AcquireBlockToWrite(std::size_t msg_size,
                                   WritableBlock* writable_block) {
   RETURN_VAL_IF_NULL(writable_block, false);
+  if (msg_size > ShmConf::MaxMessageSize()) {
+    AERROR << "msg_size: " << msg_size
+           << " exceeds SHM ceiling: " << ShmConf::MaxMessageSize();
+    return false;
+  }
   if (!init_ && !OpenOrCreate()) {
     AERROR << "create shm failed, can't write now.";
+    return false;
+  }
+  if (state_ == nullptr) {
+    AERROR << "shm state is null.";
     return false;
   }
 
@@ -55,8 +64,8 @@ bool Segment::AcquireBlockToWrite(std::size_t msg_size,
     result = Recreate(msg_size);
   }
 
-  if (!result) {
-    AERROR << "segment update failed.";
+  if (!result || state_ == nullptr || msg_size > conf_.ceiling_msg_size()) {
+    AERROR << "segment update failed or msg_size exceeds ceiling.";
     return false;
   }
 
@@ -95,12 +104,17 @@ bool Segment::AcquireBlockToRead(ReadableBlock* readable_block) {
     return false;
   }
 
+  if (state_ == nullptr) {
+    AERROR << "shm state is null.";
+    return false;
+  }
+
   bool result = true;
   if (state_->need_remap()) {
     result = Remap();
   }
 
-  if (!result) {
+  if (!result || state_ == nullptr) {
     AERROR << "segment update failed.";
     return false;
   }

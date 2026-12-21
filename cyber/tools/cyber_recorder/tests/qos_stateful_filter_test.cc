@@ -53,6 +53,55 @@ TEST(QosStatefulFilterTest, AppliesDropModeWhenRateDisabled) {
   EXPECT_TRUE(dropped.dropped_by_size);
 }
 
+TEST(QosStatefulFilterTest, BypassesStateWhenNoLimitsConfiguredAndEnforcesBandwidth) {
+  QosStatefulFilter filter;
+
+  TopicPolicy unlimited;
+  unlimited.compression = "none";
+  const auto pass = filter.Evaluate("/imu", 4096, 1000000000ULL, unlimited);
+  EXPECT_TRUE(pass.should_record);
+  EXPECT_FALSE(pass.dropped_by_size);
+  EXPECT_FALSE(pass.throttled_by_rate);
+  EXPECT_FALSE(pass.throttled_by_bandwidth);
+
+  TopicPolicy bw_limited;
+  bw_limited.max_bandwidth_bytes_per_sec = 1000;
+  const uint64_t t0 = 2000000000ULL;
+  EXPECT_TRUE(filter.Evaluate("/radar", 600, t0, bw_limited).should_record);
+  const auto throttled = filter.Evaluate("/radar", 600, t0 + 100000000ULL, bw_limited);
+  EXPECT_FALSE(throttled.should_record);
+  EXPECT_TRUE(throttled.throttled_by_bandwidth);
+  EXPECT_TRUE(filter.Evaluate("/radar", 600, t0 + 1000000000ULL, bw_limited).should_record);
+}
+
+TEST(QosStatefulFilterTest, PerChannelLockFreeStateEnforcesRateDropAndBandwidth) {
+  QosChannelState state;
+
+  TopicPolicy rate_policy;
+  rate_policy.max_rate_hz = 10.0;  // 100ms min interval
+  const uint64_t t0 = 1000000000ULL;
+  EXPECT_TRUE(QosStatefulFilter::EvaluateChannel(64, t0, rate_policy, &state)
+                  .should_record);
+  EXPECT_TRUE(QosStatefulFilter::EvaluateChannel(64, t0 + 50000000ULL,
+                                                 rate_policy, &state)
+                  .throttled_by_rate);
+  EXPECT_TRUE(QosStatefulFilter::EvaluateChannel(64, t0 + 100000000ULL,
+                                                 rate_policy, &state)
+                  .should_record);
+
+  QosChannelState bw_state;
+  TopicPolicy bw_policy;
+  bw_policy.max_bandwidth_bytes_per_sec = 500;
+  EXPECT_TRUE(QosStatefulFilter::EvaluateChannel(300, t0, bw_policy, &bw_state)
+                  .should_record);
+  EXPECT_TRUE(QosStatefulFilter::EvaluateChannel(300, t0 + 100000000ULL,
+                                                 bw_policy, &bw_state)
+                  .throttled_by_bandwidth);
+  EXPECT_TRUE(QosStatefulFilter::EvaluateChannel(300, t0 + 1000000000ULL,
+                                                 bw_policy, &bw_state)
+                  .should_record);
+}
+
 }  // namespace
 }  // namespace record
 }  // namespace cyber

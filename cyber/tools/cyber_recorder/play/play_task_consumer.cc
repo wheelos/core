@@ -59,33 +59,74 @@ void PlayTaskConsumer::Stop() {
   if (is_stopped_.exchange(true)) {
     return;
   }
+  task_buffer_->Close();
+  pause_cv_.notify_all();
   if (consume_th_ != nullptr && consume_th_->joinable()) {
     consume_th_->join();
     consume_th_ = nullptr;
   }
 }
 
+void PlayTaskConsumer::Pause() {
+  {
+    std::lock_guard<std::mutex> lock(pause_mutex_);
+    is_paused_.store(true, std::memory_order_release);
+  }
+  pause_cv_.notify_all();
+}
+
+void PlayTaskConsumer::PlayOnce() {
+  {
+    std::lock_guard<std::mutex> lock(pause_mutex_);
+    is_playonce_.store(true, std::memory_order_release);
+  }
+  pause_cv_.notify_all();
+}
+
+void PlayTaskConsumer::Continue() {
+  {
+    std::lock_guard<std::mutex> lock(pause_mutex_);
+    is_paused_.store(false, std::memory_order_release);
+  }
+  pause_cv_.notify_all();
+}
+
 void PlayTaskConsumer::ThreadFunc() {
-  uint64_t base_real_time_ns = 0;
-  uint64_t accumulated_pause_time_ns = 0;
+  using SteadyClock = std::chrono::steady_clock;
+  SteadyClock::time_point base_steady_time;
+  std::chrono::nanoseconds accumulated_pause_duration{0};
 
   while (!is_stopped_.load()) {
-    auto task = task_buffer_->Front();
+    if (is_paused_.load(std::memory_order_acquire) &&
+        !is_playonce_.load(std::memory_order_acquire) && !is_stopped_.load()) {
+      const auto pause_start = SteadyClock::now();
+      std::unique_lock<std::mutex> lock(pause_mutex_);
+      pause_cv_.wait(lock, [this]() {
+        return !is_paused_.load(std::memory_order_acquire) ||
+               is_playonce_.load(std::memory_order_acquire) ||
+               is_stopped_.load(std::memory_order_acquire);
+      });
+      accumulated_pause_duration += (SteadyClock::now() - pause_start);
+      if (is_stopped_.load()) {
+        break;
+      }
+    }
+
+    auto task = task_buffer_->WaitForFront(std::chrono::milliseconds(20));
     if (task == nullptr) {
-      std::this_thread::sleep_for(
-          std::chrono::nanoseconds(kWaitProduceSleepNanoSec));
       continue;
     }
 
     uint64_t sleep_ns = 0;
 
-    if (base_msg_play_time_ns_ == 0) {
-      base_msg_play_time_ns_ = task->msg_play_time_ns();
-      base_msg_real_time_ns_ = task->msg_real_time_ns();
-      if (base_msg_play_time_ns_ > begin_time_ns_) {
+    if (base_msg_play_time_ns_.load(std::memory_order_relaxed) == 0) {
+      const uint64_t first_play_ns = task->msg_play_time_ns();
+      base_msg_play_time_ns_.store(first_play_ns, std::memory_order_release);
+      base_msg_real_time_ns_.store(task->msg_real_time_ns(),
+                                   std::memory_order_release);
+      if (first_play_ns > begin_time_ns_) {
         sleep_ns = static_cast<uint64_t>(
-            static_cast<double>(base_msg_play_time_ns_ - begin_time_ns_) /
-            play_rate_);
+            static_cast<double>(first_play_ns - begin_time_ns_) / play_rate_);
         while (sleep_ns > MIN_SLEEP_DURATION_NS && !is_stopped_.load()) {
           std::this_thread::sleep_for(
               std::chrono::nanoseconds(MIN_SLEEP_DURATION_NS));
@@ -98,33 +139,58 @@ void PlayTaskConsumer::ThreadFunc() {
 
         std::this_thread::sleep_for(std::chrono::nanoseconds(sleep_ns));
       }
-      base_real_time_ns = Time::Now().ToNanosecond();
-      ADEBUG << "base_msg_play_time_ns: " << base_msg_play_time_ns_
-             << "base_real_time_ns: " << base_real_time_ns;
+      base_steady_time = SteadyClock::now();
+      ADEBUG << "base_msg_play_time_ns: " << first_play_ns;
     }
 
-    uint64_t task_interval_ns = static_cast<uint64_t>(
-        static_cast<double>(task->msg_play_time_ns() - base_msg_play_time_ns_) /
+    const uint64_t base_play_ns =
+        base_msg_play_time_ns_.load(std::memory_order_relaxed);
+    const uint64_t task_interval_ns = static_cast<uint64_t>(
+        static_cast<double>(task->msg_play_time_ns() - base_play_ns) /
         play_rate_);
-    uint64_t real_time_interval_ns = Time::Now().ToNanosecond() -
-                                     base_real_time_ns -
-                                     accumulated_pause_time_ns;
-    if (task_interval_ns > real_time_interval_ns) {
-      sleep_ns = task_interval_ns - real_time_interval_ns;
-      std::this_thread::sleep_for(std::chrono::nanoseconds(sleep_ns));
-    }
-
-    task->Play();
-    is_playonce_.store(false);
-
-    last_played_msg_real_time_ns_ = task->msg_real_time_ns();
-    while (is_paused_.load() && !is_stopped_.load()) {
-      if (is_playonce_.load()) {
+    while (!is_stopped_.load()) {
+      if (is_paused_.load(std::memory_order_acquire) &&
+          !is_playonce_.load(std::memory_order_acquire)) {
         break;
       }
-      std::this_thread::sleep_for(std::chrono::nanoseconds(kPauseSleepNanoSec));
-      accumulated_pause_time_ns += kPauseSleepNanoSec;
+      const auto target_time = base_steady_time + accumulated_pause_duration +
+                               std::chrono::nanoseconds(task_interval_ns);
+      const auto now = SteadyClock::now();
+      if (now >= target_time) {
+        break;
+      }
+      const auto remaining = target_time - now;
+      const auto wait_dur =
+          remaining > std::chrono::nanoseconds(MIN_SLEEP_DURATION_NS)
+              ? std::chrono::nanoseconds(MIN_SLEEP_DURATION_NS)
+              : remaining;
+      std::unique_lock<std::mutex> lock(pause_mutex_);
+      pause_cv_.wait_for(lock, wait_dur, [this]() {
+        return is_paused_.load(std::memory_order_acquire) ||
+               is_stopped_.load(std::memory_order_acquire);
+      });
     }
+    if (is_stopped_.load()) {
+      break;
+    }
+    if (is_paused_.load(std::memory_order_acquire) &&
+        !is_playonce_.load(std::memory_order_acquire)) {
+      continue;
+    }
+
+    if (clock_writer_ != nullptr) {
+      const uint64_t play_ns = task->msg_play_time_ns();
+      if (play_ns >= last_clock_ns_) {
+        last_clock_ns_ = play_ns;
+        proto::Clock clock_msg;
+        clock_msg.set_clock(play_ns);
+        clock_writer_->Write(clock_msg);
+      }
+    }
+    task->Play();
+    is_playonce_.store(false, std::memory_order_release);
+    last_played_msg_real_time_ns_.store(task->msg_real_time_ns(),
+                                        std::memory_order_release);
     task_buffer_->PopFront();
   }
 }

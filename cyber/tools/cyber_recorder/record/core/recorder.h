@@ -19,9 +19,11 @@
 
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -80,6 +82,12 @@ class Recorder : public std::enable_shared_from_this<Recorder> {
   ~Recorder();
   bool Start();
   bool Stop();
+  void SetMinFreeDiskMB(uint64_t min_free_mb) {
+    min_free_disk_mb_.store(min_free_mb, std::memory_order_relaxed);
+  }
+  bool low_disk_triggered() const {
+    return low_disk_triggered_.load(std::memory_order_acquire);
+  }
 
  private:
   struct ChannelMetadata {
@@ -107,9 +115,15 @@ class Recorder : public std::enable_shared_from_this<Recorder> {
   std::atomic<uint64_t> message_time_{0};
   std::atomic<uint64_t> dropped_message_count_{0};
   std::atomic<uint64_t> throttled_message_count_{0};
+  std::atomic<uint64_t> min_free_disk_mb_{0};
+  std::atomic<bool> low_disk_triggered_{false};
   std::mutex topology_task_mutex_;
   std::condition_variable topology_task_condition_;
-  size_t pending_topology_tasks_ = 0;
+  std::deque<RoleAttributes> topology_queue_;
+  std::thread topology_worker_;
+  bool topology_worker_stop_ = false;
+  bool topology_task_active_ = false;
+  static constexpr size_t kMaxTopologyQueueSize = 4096;
   std::mutex reader_callback_mutex_;
   std::condition_variable reader_callback_condition_;
   size_t active_reader_callbacks_ = 0;
@@ -119,15 +133,28 @@ class Recorder : public std::enable_shared_from_this<Recorder> {
   bool FreeReadersImpl();
 
   bool EnsureSubscriptionReader(const std::string& channel_name,
-                                const std::string& message_type);
+                                const std::string& message_type,
+                                const std::string& proto_desc,
+                                const ResolvedPolicy& resolved_policy);
 
   void TopologyCallback(const ChangeMsg& msg);
-  void CompleteTopologyTask();
+  void TopologyWorkerLoop();
 
-  void ReaderCallback(const std::shared_ptr<RawMessage>& message,
-                      const std::string& channel_name);
-  void ReaderCallbackImpl(const std::shared_ptr<RawMessage>& message,
-                          const std::string& channel_name);
+  struct PerChannelQosState {
+    std::mutex mutex;
+    QosChannelState state;
+  };
+
+  void ReaderCallback(
+      const std::shared_ptr<RawMessage>& message,
+      const std::string& channel_name, const TopicPolicy& policy,
+      const std::shared_ptr<std::atomic<bool>>& channel_written,
+      const std::shared_ptr<PerChannelQosState>& qos_state);
+  void ReaderCallbackImpl(
+      const std::shared_ptr<RawMessage>& message,
+      const std::string& channel_name, const TopicPolicy& policy,
+      const std::shared_ptr<std::atomic<bool>>& channel_written,
+      const std::shared_ptr<PerChannelQosState>& qos_state);
   void CompleteReaderCallback();
   void WaitForReaderCallbacks();
 

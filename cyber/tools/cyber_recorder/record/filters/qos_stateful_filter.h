@@ -35,22 +35,27 @@ struct QosFilterDecision {
   std::string compression = "none";
 };
 
+struct QosChannelState {
+  uint64_t last_record_time_ns = 0;
+  uint64_t window_start_ns = 0;
+  uint64_t window_bytes = 0;
+};
+
 class QosStatefulFilter {
  public:
   QosStatefulFilter() = default;
+
+  static QosFilterDecision EvaluateChannel(size_t payload_size,
+                                           uint64_t record_time_ns,
+                                           const TopicPolicy& policy,
+                                           QosChannelState* state);
 
   QosFilterDecision Evaluate(const std::string& topic, size_t payload_size,
                              uint64_t record_time_ns,
                              const TopicPolicy& policy);
 
  private:
-  struct BandwidthWindow {
-    uint64_t window_start_ns = 0;
-    uint64_t bytes = 0;
-  };
-
-  std::unordered_map<std::string, uint64_t> last_record_time_ns_;
-  std::unordered_map<std::string, BandwidthWindow> bandwidth_windows_;
+  std::unordered_map<std::string, QosChannelState> channel_states_;
   std::mutex mutex_;
 };
 

@@ -43,17 +43,25 @@ using google::protobuf::io::CodedInputStream;
 
 class RecordFileReader : public RecordFileBase {
  public:
+  enum class OpenMode {
+    kStreaming = 0,
+    kLightweight = 1,
+  };
+
   RecordFileReader();
   virtual ~RecordFileReader();
   bool Open(const std::string& path) override;
+  bool Open(const std::string& path, OpenMode mode);
   void Close() override;
   bool Reset();
+  bool SeekTo(uint64_t target_pos);
   bool ReadSection(Section* section);
   bool SkipSection(int64_t size);
   template <typename T>
   bool ReadSection(int64_t size, T* message);
   bool ReadIndex();
   bool EndOfFile() const { return end_of_file_; }
+  bool IsUsingIoUring() const { return ring_initialized_; }
   int64_t CurrentPosition() const { return static_cast<int64_t>(logical_offset_); }
 
  private:
@@ -93,9 +101,12 @@ class RecordFileReader : public RecordFileBase {
   size_t current_slot_pos_ = 0;
   bool end_of_file_ = false;
   bool reached_physical_eof_ = false;
+  size_t slot_size_ = kSlotSize;
+  int prefetch_depth_ = kPrefetchDepth;
   std::vector<char> overflow_parse_buffer_;
 
   static constexpr size_t kSlotSize = 2 * 1024 * 1024;
+  static constexpr size_t kLightweightSlotSize = 64 * 1024;
   static constexpr int kSlotCount = 8;
   static constexpr int kPrefetchDepth = 4;
 };

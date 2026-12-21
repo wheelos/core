@@ -16,6 +16,7 @@
 
 #include "cyber/tools/cyber_monitor/cyber_topology_message.h"
 
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 
@@ -68,31 +69,57 @@ RenderableMessage* CyberTopologyMessage::Child(int line_no) const {
   return iter->second;
 }
 
+std::vector<std::pair<std::string, GeneralChannelMessage*>>
+CyberTopologyMessage::BuildSortedChannelsLocked() const {
+  std::vector<std::pair<std::string, GeneralChannelMessage*>> ordered;
+  ordered.reserve(all_channels_map_.size());
+  if (sort_mode_ == SortMode::Name) {
+    for (const auto& entry : all_channels_map_) {
+      ordered.push_back(entry);
+    }
+    return ordered;
+  }
+
+  struct SortItem {
+    double fr;
+    std::string name;
+    GeneralChannelMessage* msg;
+  };
+  std::vector<SortItem> items;
+  items.reserve(all_channels_map_.size());
+  for (const auto& entry : all_channels_map_) {
+    const double fr = GeneralChannelMessage::IsErrorCode(entry.second)
+                          ? -1.0
+                          : entry.second->frame_ratio();
+    items.push_back({fr, entry.first, entry.second});
+  }
+  std::sort(items.begin(), items.end(),
+            [](const SortItem& lhs, const SortItem& rhs) {
+              if (lhs.fr != rhs.fr) {
+                return lhs.fr > rhs.fr;
+              }
+              return lhs.name < rhs.name;
+            });
+  for (auto& item : items) {
+    ordered.emplace_back(std::move(item.name), item.msg);
+  }
+  return ordered;
+}
+
 std::map<std::string, GeneralChannelMessage*>::const_iterator
 CyberTopologyMessage::FindChild(int line_no) const {
   --line_no;
 
-  std::map<std::string, GeneralChannelMessage*>::const_iterator ret =
-      all_channels_map_.cend();
-
-  if (line_no > -1 && line_no < page_item_count_) {
-    int i = 0;
-
-    auto iter = all_channels_map_.cbegin();
-    while (i < page_index_ * page_item_count_) {
-      ++iter;
-      ++i;
-    }
-
-    for (i = 0; iter != all_channels_map_.cend(); ++iter) {
-      if (i == line_no) {
-        ret = iter;
-        break;
-      }
-      ++i;
+  if (line_no > -1 && page_item_count_ > 0 && line_no < page_item_count_) {
+    const auto ordered = BuildSortedChannelsLocked();
+    const size_t target =
+        static_cast<size_t>(page_index_) * static_cast<size_t>(page_item_count_) +
+        static_cast<size_t>(line_no);
+    if (target < ordered.size()) {
+      return all_channels_map_.find(ordered[target].first);
     }
   }
-  return ret;
+  return all_channels_map_.cend();
 }
 
 void CyberTopologyMessage::TopologyChanged(
@@ -245,6 +272,12 @@ void CyberTopologyMessage::ChangeState(const Screen* s, int key) {
       second_column_ = SecondColumnType::MessageType;
       break;
 
+    case 'o':
+    case 'O':
+      sort_mode_ = (sort_mode_ == SortMode::Name) ? SortMode::FrameRatioDesc
+                                                  : SortMode::Name;
+      break;
+
     default: {
     }
   }
@@ -292,7 +325,7 @@ int CyberTopologyMessage::Render(const Screen* s, int key) {
     ToggleChannel();
   }
   std::lock_guard<std::recursive_mutex> lock(mutex_);
-  page_item_count_ = s->Height() - 1;
+  page_item_count_ = std::max(1, s->Height() - 1);
   pages_ = static_cast<int>(all_channels_map_.size()) / page_item_count_ + 1;
   ChangeState(s, key);
   SplitPages(key);
@@ -309,25 +342,23 @@ int CyberTopologyMessage::Render(const Screen* s, int key) {
       break;
   }
 
-  auto iter = all_channels_map_.cbegin();
-  int tmp = page_index_ * page_item_count_;
-  int line = 0;
-  while (line < tmp) {
-    ++iter;
-    ++line;
-  }
+  const auto ordered = BuildSortedChannelsLocked();
+  size_t idx = static_cast<size_t>(page_index_) *
+               static_cast<size_t>(page_item_count_);
 
   Screen::ColorPair color;
   std::ostringstream out_str;
 
-  tmp = page_item_count_ + 1;
-  for (line = 1; iter != all_channels_map_.cend() && line < tmp;
-       ++iter, ++line) {
+  const int max_line = page_item_count_ + 1;
+  int line = 1;
+  for (; idx < ordered.size() && line < max_line; ++idx, ++line) {
+    const auto& channel_name = ordered[idx].first;
+    GeneralChannelMessage* channel_msg = ordered[idx].second;
     color = Screen::RED_BLACK;
 
-    if (!GeneralChannelMessage::IsErrorCode(iter->second)) {
-      if (iter->second->has_message_come()) {
-        if (iter->second->is_enabled()) {
+    if (!GeneralChannelMessage::IsErrorCode(channel_msg)) {
+      if (channel_msg->has_message_come()) {
+        if (channel_msg->is_enabled()) {
           color = Screen::GREEN_BLACK;
         } else {
           color = Screen::YELLOW_BLACK;
@@ -336,25 +367,25 @@ int CyberTopologyMessage::Render(const Screen* s, int key) {
     }
 
     s->SetCurrentColor(color);
-    s->AddStr(0, line, iter->first.c_str());
+    s->AddStr(0, line, channel_name.c_str());
 
-    if (!GeneralChannelMessage::IsErrorCode(iter->second)) {
+    if (!GeneralChannelMessage::IsErrorCode(channel_msg)) {
       switch (second_column_) {
         case SecondColumnType::MessageType:
           s->AddStr(col1_width_ + SecondColumnOffset, line,
-                    iter->second->message_type().c_str());
+                    channel_msg->message_type().c_str());
           break;
         case SecondColumnType::MessageFrameRatio: {
           out_str.str("");
           out_str << std::fixed << std::setprecision(FrameRatio_Precision)
-                  << iter->second->frame_ratio();
+                  << channel_msg->frame_ratio();
           s->AddStr(col1_width_ + SecondColumnOffset, line,
                     out_str.str().c_str());
         } break;
       }
     } else {
       GeneralChannelMessage::ErrorCode errcode =
-          GeneralChannelMessage::CastPtr2ErrorCode(iter->second);
+          GeneralChannelMessage::CastPtr2ErrorCode(channel_msg);
       s->AddStr(col1_width_ + SecondColumnOffset, line,
                 GeneralChannelMessage::ErrCode2Str(errcode));
     }

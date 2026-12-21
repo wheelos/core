@@ -90,6 +90,25 @@ cc_test(
 )
 
 cc_test(
+    name = "recorder_tools_test",
+    size = "small",
+    srcs = ["tests/recorder_tools_test.cc"],
+    deps = [
+        ":info",
+        ":recoverer",
+        ":spliter",
+        "//cyber/proto:record_cc_proto",
+        "//cyber/record:header_builder",
+        "//cyber/record:record_reader",
+        "//cyber/record:record_viewer",
+        "//cyber/record:record_writer",
+        "//cyber/tools/cyber_recorder/play:play_task_buffer",
+        "//cyber/tools/cyber_recorder/play:play_task_consumer",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "recorder_pipeline_integration_test",
     size = "small",
     srcs = ["tests/recorder_pipeline_integration_test.cc"],
@@ -98,6 +117,26 @@ cc_test(
         ":qos_stateful_filter",
         ":subscription_selector",
         "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "pod_play_integration_test",
+    size = "medium",
+    srcs = ["tests/pod_play_integration_test.cc"],
+    data = ["//cyber:cyber_conf"],
+    tags = [
+        "exclusive",
+        "local",
+    ],
+    deps = [
+        "//cyber",
+        "//cyber/proto:clock_cc_proto",
+        "//cyber/record:record_writer",
+        "//cyber/tools/cyber_recorder/play:play_param",
+        "//cyber/tools/cyber_recorder/play:player",
+        "//cyber/transport/message:pod_message",
+        "@com_google_googletest//:gtest",
     ],
 )
 

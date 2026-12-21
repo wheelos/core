@@ -85,17 +85,34 @@ int RunReader(int descriptor_fd, int result_fd) {
     return 10;
   }
 
+  const char* channel_env = std::getenv("GPU_IPC_CHANNEL");
+  const std::string channel =
+      channel_env != nullptr ? channel_env : "test/gpu_cross_process";
+  const char* count_env = std::getenv("GPU_IPC_READER_COUNT");
+  const uint32_t reader_count =
+      count_env != nullptr ? static_cast<uint32_t>(std::max(1, std::atoi(count_env)))
+                           : kReaderCount;
+  const char* expect_frames_env = std::getenv("GPU_IPC_EXPECT_FRAMES");
+  const uint32_t expected_frames =
+      expect_frames_env != nullptr
+          ? static_cast<uint32_t>(std::max(1, std::atoi(expect_frames_env)))
+          : kFrameCount;
+
   if (!apollo::cyber::Init("gpu_writer_reader_ipc_child")) {
     const uint8_t status = kChildCyberUnavailable;
     WriteAll(result_fd, &status, sizeof(status));
     return 13;
   }
-  auto node = apollo::cyber::CreateNode("gpu_ipc_reader_node");
-  std::vector<cudaStream_t> streams(kReaderCount, nullptr);
-  std::array<std::atomic<uint32_t>, kReaderCount> received_counts{};
+  auto node = apollo::cyber::CreateNode("gpu_ipc_reader_node_" +
+                                        std::to_string(getpid()));
+  std::vector<cudaStream_t> streams(reader_count, nullptr);
+  std::vector<std::atomic<uint32_t>> received_counts(reader_count);
+  for (uint32_t i = 0; i < reader_count; ++i) {
+    received_counts[i].store(0, std::memory_order_relaxed);
+  }
   std::vector<std::shared_ptr<GpuReader<IpcMeta>>> readers;
-  readers.reserve(kReaderCount);
-  for (uint32_t reader_index = 0; reader_index < kReaderCount; ++reader_index) {
+  readers.reserve(reader_count);
+  for (uint32_t reader_index = 0; reader_index < reader_count; ++reader_index) {
     if (cudaStreamCreateWithFlags(&streams[reader_index],
                                   cudaStreamNonBlocking) != cudaSuccess) {
       return 14;
@@ -104,7 +121,7 @@ int RunReader(int descriptor_fd, int result_fd) {
     options.stream = streams[reader_index];
     options.bootstrap_timeout_ms = 8000;
     auto reader = CreateGpuReader<IpcMeta>(
-        node, "test/gpu_cross_process", options,
+        node, channel, options,
         [&, reader_index](const GpuMsgView<IpcMeta>& view) {
           uint8_t value = 0;
           const bool copied =
@@ -129,16 +146,20 @@ int RunReader(int descriptor_fd, int result_fd) {
     }
     readers.push_back(std::move(reader));
   }
-  if (readers[0]->consumer_id() == readers[1]->consumer_id()) {
-    return 17;
+  for (uint32_t i = 0; i < reader_count; ++i) {
+    for (uint32_t j = i + 1; j < reader_count; ++j) {
+      if (readers[i]->consumer_id() == readers[j]->consumer_id()) {
+        return 17;
+      }
+    }
   }
 
   GpuWriterOptions duplicate_writer_options;
   duplicate_writer_options.slot_count = 1;
   duplicate_writer_options.slot_size = 4096;
   duplicate_writer_options.stream = streams[0];
-  auto duplicate_writer = CreateGpuWriter<IpcMeta>(
-      node, "test/gpu_cross_process", duplicate_writer_options);
+  auto duplicate_writer =
+      CreateGpuWriter<IpcMeta>(node, channel, duplicate_writer_options);
   if (duplicate_writer) {
     return 18;
   }
@@ -147,7 +168,6 @@ int RunReader(int descriptor_fd, int result_fd) {
   if (!WriteAll(result_fd, &ready, sizeof(ready))) {
     return 15;
   }
-  // Keep readers alive until parent finishes all frames (closes descriptor_fd).
   uint8_t stop_signal = 0;
   struct pollfd done_poll = {descriptor_fd, POLLIN | POLLHUP, 0};
   if (poll(&done_poll, 1, 15000) > 0) {
@@ -155,10 +175,10 @@ int RunReader(int descriptor_fd, int result_fd) {
   }
   readers.clear();
   bool received_all = true;
-  for (uint32_t reader_index = 0; reader_index < kReaderCount; ++reader_index) {
+  for (uint32_t reader_index = 0; reader_index < reader_count; ++reader_index) {
     received_all =
         received_all && received_counts[reader_index].load(
-                            std::memory_order_acquire) == kFrameCount;
+                            std::memory_order_acquire) == expected_frames;
     cudaStreamDestroy(streams[reader_index]);
   }
   return received_all ? 0 : 16;
@@ -370,6 +390,164 @@ TEST(GpuWriterReaderIpcTest, ForkedWriterAndReaderBootstrapAutomatically) {
   ASSERT_EQ(waitpid(child, &status, 0), child);
   EXPECT_TRUE(WIFEXITED(status));
   EXPECT_EQ(WEXITSTATUS(status), 0);
+  writer.reset();
+  cudaStreamDestroy(writer_stream);
+}
+
+TEST(GpuWriterReaderIpcTest, CrossProcessFanout1To4AndSigkillReclaim) {
+  if (std::getenv("CYBER_GPU_IPC_E2E") == nullptr) {
+    GTEST_SKIP()
+        << "Set CYBER_GPU_IPC_E2E=1 to run the process-level RTPS test.";
+  }
+  const char* test_tmpdir = std::getenv("TEST_TMPDIR");
+  if (test_tmpdir != nullptr) {
+    const std::string lock_base = std::string(test_tmpdir) + "/gpu_writer_test";
+    ASSERT_TRUE(::mkdir(lock_base.c_str(), 0700) == 0 || errno == EEXIST);
+    ASSERT_EQ(::setenv("XDG_RUNTIME_DIR", lock_base.c_str(), 1), 0);
+  }
+  const uint32_t test_domain_id =
+      200 + (static_cast<uint32_t>(getpid() + 7) % 30);
+  ASSERT_EQ(setenv("CYBER_DOMAIN_ID", std::to_string(test_domain_id).c_str(), 1),
+            0);
+  int device_count = 0;
+  if (cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0) {
+    GTEST_SKIP() << "A CUDA device is required for CUDA IPC validation.";
+  }
+
+  const std::string channel = "test/gpu_fanout_1to4_sigkill";
+  if (!apollo::cyber::Init("gpu_writer_reader_ipc_1to4")) {
+    GTEST_SKIP() << "Cyber RT participant unavailable for cross-process test.";
+  }
+  auto node = apollo::cyber::CreateNode("gpu_ipc_writer_1to4_node");
+  GpuWriterOptions options;
+  options.slot_count = 2;
+  options.slot_size = 4096;
+  options.consumer_lease_timeout_ms = 200;
+  options.quarantine_grace_period_ms = 200;
+  options.force_uma_shm = std::getenv("CYBER_GPU_FORCE_UMA_SHM") != nullptr;
+  cudaStream_t writer_stream = nullptr;
+  ASSERT_EQ(cudaStreamCreateWithFlags(&writer_stream, cudaStreamNonBlocking),
+            cudaSuccess);
+  options.stream = writer_stream;
+  auto writer = CreateGpuWriter<IpcMeta>(node, channel, options);
+  ASSERT_TRUE(writer && writer->is_ready());
+  GpuSessionDescriptor descriptor;
+  ASSERT_EQ(writer->ExportSessionDescriptor(&descriptor),
+            GpuChannelIpcStatus::kSuccess);
+
+  constexpr uint32_t kFanout = 4;
+  constexpr uint32_t kFrames = 6;
+  struct ChildPipe {
+    pid_t pid = -1;
+    int desc_w = -1;
+    int res_r = -1;
+  };
+  std::vector<ChildPipe> children;
+  children.reserve(kFanout);
+  for (uint32_t i = 0; i < kFanout; ++i) {
+    int dp[2];
+    int rp[2];
+    ASSERT_EQ(pipe(dp), 0);
+    ASSERT_EQ(pipe(rp), 0);
+    const pid_t pid = fork();
+    ASSERT_GE(pid, 0);
+    if (pid == 0) {
+      close(dp[1]);
+      close(rp[0]);
+      setenv("GPU_IPC_DESCRIPTOR_FD", std::to_string(dp[0]).c_str(), 1);
+      setenv("GPU_IPC_RESULT_FD", std::to_string(rp[1]).c_str(), 1);
+      setenv("GPU_IPC_CHANNEL", channel.c_str(), 1);
+      setenv("GPU_IPC_READER_COUNT", "1", 1);
+      setenv("GPU_IPC_EXPECT_FRAMES", std::to_string(kFrames).c_str(), 1);
+      execl("/proc/self/exe", "/proc/self/exe", nullptr);
+      _exit(20);
+    }
+    close(dp[0]);
+    close(rp[1]);
+    children.push_back({pid, dp[1], rp[0]});
+  }
+
+  for (auto& c : children) {
+    const uint8_t start = 1;
+    ASSERT_TRUE(WriteAll(c.desc_w, &start, sizeof(start)));
+    uint8_t ready = 0;
+    ASSERT_TRUE(ReadByteWithTimeout(c.res_r, &ready, 8000));
+    ASSERT_EQ(ready, kChildReady);
+  }
+
+  auto session = GpuChannelManager::Instance()->GetSession(channel);
+  ASSERT_NE(session, nullptr);
+  for (int i = 0; i < 100 && session->GetConsumerCount() != kFanout; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  ASSERT_EQ(session->GetConsumerCount(), kFanout);
+
+  for (uint32_t frame = 0; frame < kFrames; ++frame) {
+    std::optional<GpuLoan<IpcMeta>> loan;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!loan.has_value() && std::chrono::steady_clock::now() < deadline) {
+      loan = writer->Loan();
+      if (!loan.has_value()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+    }
+    ASSERT_TRUE(loan.has_value()) << "1->4 fanout slot starved at frame " << frame;
+    loan->metadata().frame_id = 42 + frame;
+    ASSERT_EQ(cudaMemsetAsync(loan->device_ptr(), static_cast<int>(0x5a + frame),
+                              options.slot_size, writer_stream),
+              cudaSuccess);
+    ASSERT_TRUE(writer->Publish(std::move(*loan)));
+    for (auto& c : children) {
+      uint8_t result = 0;
+      ASSERT_TRUE(ReadByteWithTimeout(c.res_r, &result, 5000));
+      ASSERT_EQ(result, 1);
+    }
+  }
+
+  // Kill reader 0 abnormally with SIGKILL and publish a new frame; the lease
+  // maintenance loop must quarantine and reclaim the slot so Loan() succeeds.
+  ASSERT_EQ(kill(children[0].pid, SIGKILL), 0);
+  close(children[0].desc_w);
+  close(children[0].res_r);
+  int killed_status = 0;
+  ASSERT_EQ(waitpid(children[0].pid, &killed_status, 0), children[0].pid);
+  EXPECT_TRUE(WIFSIGNALED(killed_status));
+
+  auto loan_after_kill = writer->Loan();
+  ASSERT_TRUE(loan_after_kill.has_value());
+  loan_after_kill->metadata().frame_id = 42 + kFrames;
+  ASSERT_EQ(cudaMemsetAsync(loan_after_kill->device_ptr(), 0x77,
+                            options.slot_size, writer_stream),
+            cudaSuccess);
+  ASSERT_TRUE(writer->Publish(std::move(*loan_after_kill)));
+
+  // Publish one more frame to occupy slot 1, then wait for quarantine/recovery.
+  auto loan_slot2 = writer->Loan();
+  ASSERT_TRUE(loan_slot2.has_value());
+  loan_slot2->metadata().frame_id = 43 + kFrames;
+  ASSERT_TRUE(writer->Publish(std::move(*loan_slot2)));
+
+  std::optional<GpuLoan<IpcMeta>> reclaimed;
+  const auto reclaim_deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(4);
+  while (!reclaimed.has_value() &&
+         std::chrono::steady_clock::now() < reclaim_deadline) {
+    reclaimed = writer->Loan();
+    if (!reclaimed.has_value()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+  }
+  ASSERT_TRUE(reclaimed.has_value())
+      << "slot was not reclaimed after reader SIGKILL";
+  reclaimed.reset();
+
+  for (size_t i = 1; i < children.size(); ++i) {
+    close(children[i].desc_w);
+    close(children[i].res_r);
+    int st = 0;
+    ASSERT_EQ(waitpid(children[i].pid, &st, 0), children[i].pid);
+  }
   writer.reset();
   cudaStreamDestroy(writer_stream);
 }

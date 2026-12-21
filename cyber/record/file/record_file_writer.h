@@ -22,6 +22,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -61,6 +62,8 @@ class RecordFileWriter : public RecordFileBase {
   bool WriteHeader(const proto::Header& header);
   bool WriteChannel(const proto::Channel& channel);
   bool WriteMessage(const proto::SingleMessage& message);
+  bool WriteMessage(const std::string& channel_name, uint64_t time_ns,
+                    const char* payload, size_t payload_size);
   uint64_t GetMessageNumber(const std::string& channel_name) const;
 
  private:
@@ -87,8 +90,8 @@ class RecordFileWriter : public RecordFileBase {
   std::condition_variable backend_cv_;
   std::condition_variable flush_slot_cv_;
   std::unique_ptr<Chunk> active_chunk_;
-  std::unique_ptr<Chunk> flush_chunk_;
-  bool flush_pending_ = false;
+  std::deque<std::unique_ptr<Chunk>> free_chunks_;
+  std::deque<std::unique_ptr<Chunk>> pending_flush_chunks_;
 
   std::unordered_map<std::string, uint64_t> channel_message_number_map_;
   mutable std::mutex channel_map_mutex_;
@@ -104,6 +107,7 @@ class RecordFileWriter : public RecordFileBase {
   bool prealloc_supported_ = true;
   bool prealloc_warned_ = false;
 
+  static constexpr size_t kFlushQueueDepth = 4;
   static constexpr size_t kInitialBodyReserveBytes = 256 * 1024;
   static constexpr uint64_t kDefaultPreallocStepBytes = 256ULL * 1024 * 1024;
 };

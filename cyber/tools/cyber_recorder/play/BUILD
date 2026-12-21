@@ -35,6 +35,8 @@ cc_library(
     deps = [
         ":play_task_buffer",
         "//cyber/common:log",
+        "//cyber/node:writer",
+        "//cyber/proto:clock_cc_proto",
         "//cyber/time",
     ],
 )
@@ -52,6 +54,7 @@ cc_library(
         "//cyber/message:raw_message",
         "//cyber/node",
         "//cyber/node:writer",
+        "//cyber/proto:clock_cc_proto",
         "//cyber/record:record_reader",
         "//cyber/record:record_viewer",
         "//cyber/transport/message:pod_message",

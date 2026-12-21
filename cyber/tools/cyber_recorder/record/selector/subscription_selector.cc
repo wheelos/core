@@ -21,12 +21,6 @@ namespace cyber {
 namespace record {
 namespace {
 
-bool SelectorMatches(const SubscriptionRule& selector,
-                     const TopicMetadata& metadata) {
-  return TopicMatchesRule(selector.match_type, selector.match_expression,
-                          metadata.topic);
-}
-
 bool ActionToSubscriptionDecision(const SelectorAction action) {
   return action == SelectorAction::kInclude;
 }
@@ -34,7 +28,12 @@ bool ActionToSubscriptionDecision(const SelectorAction action) {
 }  // namespace
 
 SubscriptionSelector::SubscriptionSelector(const SubscriptionSelectorConfig& config)
-    : config_(config) {}
+    : config_(config) {
+  matchers_.reserve(config_.selectors.size());
+  for (const auto& selector : config_.selectors) {
+    matchers_.emplace_back(selector.match_type, selector.match_expression);
+  }
+}
 
 SubscriptionDecision SubscriptionSelector::Evaluate(
     const TopicMetadata& metadata) const {
@@ -44,10 +43,11 @@ SubscriptionDecision SubscriptionSelector::Evaluate(
 
   bool has_match = false;
   SelectorAction selected_action = config_.default_action;
-  for (const auto& selector : config_.selectors) {
-    if (!SelectorMatches(selector, metadata)) {
+  for (size_t i = 0; i < config_.selectors.size(); ++i) {
+    if (!matchers_[i].Matches(metadata.topic)) {
       continue;
     }
+    const auto& selector = config_.selectors[i];
     if (selector.action == SelectorAction::kInclude) {
       decision.include_matches.push_back(selector.name);
     } else {

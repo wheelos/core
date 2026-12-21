@@ -17,25 +17,54 @@
 
 import os
 import sys
+import time
 
 from pycyber import cyber
 
-def print_service_info(service_name, sleep_s=2):
-    roleattr_rawdata = cyber.ServiceUtils.get_service_attr(service_name, sleep_s)
+
+def _wait_for_discovery(get_snapshot, timeout_sec=3.0, settle_sec=0.3):
+    deadline = time.monotonic() + timeout_sec
+    snapshot = get_snapshot()
+    last_change = time.monotonic()
+    while time.monotonic() < deadline:
+        current = get_snapshot()
+        now = time.monotonic()
+        if current != snapshot:
+            snapshot = current
+            last_change = now
+        elif snapshot and now - last_change >= settle_sec:
+            break
+        time.sleep(0.05)
+    return snapshot
+
+
+def print_service_info(service_name, sleep_s=None):
+    if sleep_s is None:
+        roleattr_rawdata = _wait_for_discovery(
+            lambda: cyber.ServiceUtils.get_service_attr(service_name, 0)
+        )
+    else:
+        roleattr_rawdata = cyber.ServiceUtils.get_service_attr(
+            service_name, sleep_s
+        )
+    if not roleattr_rawdata:
+        print("service [%s] not found" % service_name)
+        return False
     from cyber.proto.role_attributes_pb2 import RoleAttributes
     try:
         msg = RoleAttributes()
         msg.ParseFromString(roleattr_rawdata)
         assert(service_name == msg.service_name)
-    except:
+    except Exception:
         print("RoleAttributes ParseFromString failed. size is ", len(roleattr_rawdata),
               ", service name: ", service_name)
-        return
+        return False
     print(msg.service_name)
     print("\tprocessid\t", msg.process_id)
     print("\tnodename\t", msg.node_name)
     print("\thostname\t", msg.host_name)
     print("")
+    return True
 
 
 def _service_cmd_info(argv):
@@ -57,15 +86,20 @@ def _service_cmd_info(argv):
     elif len(args) > 1:
         parser.error("you may only specify one service name")
     elif len(args) == 1:
-        print_service_info(args[0])
+        if not print_service_info(args[0]):
+            sys.exit(1)
     elif len(args) == 0 and options.all_services:
-        services = cyber.ServiceUtils.get_services()
+        services = _wait_for_discovery(
+            lambda: cyber.ServiceUtils.get_services(0)
+        )
         for servicename in services:
             print_service_info(servicename, 0)
 
 
 def print_service_list():
-    services = sorted(cyber.ServiceUtils.get_services())
+    services = sorted(
+        _wait_for_discovery(lambda: cyber.ServiceUtils.get_services(0))
+    )
     print("The number of services is: ", len(services))
     for service_name in services:
         print(service_name)

@@ -16,7 +16,9 @@
 
 #include "cyber/tools/cyber_recorder/play/player.h"
 
+#include <poll.h>
 #include <termios.h>
+#include <unistd.h>
 
 #include "cyber/init.h"
 
@@ -46,6 +48,7 @@ bool Player::Init() {
   }
 
   if (producer_->Init()) {
+    consumer_->SetClockWriter(producer_->clock_writer());
     return true;
   }
 
@@ -53,34 +56,50 @@ bool Player::Init() {
   return false;
 }
 
-static char Getch() {
-  char buf = 0;
-  struct termios old = {0};
-  fflush(stdout);
-  if (tcgetattr(0, &old) < 0) {
-    perror("tcsetattr()");
+namespace {
+class TerminalModeGuard {
+ public:
+  TerminalModeGuard() {
+    if (tcgetattr(STDIN_FILENO, &orig_) == 0) {
+      struct termios raw = orig_;
+      raw.c_lflag &= ~(ICANON | ECHO);
+      raw.c_cc[VMIN] = 0;
+      raw.c_cc[VTIME] = 0;
+      if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) == 0) {
+        active_ = true;
+      }
+    }
   }
-  old.c_lflag &= ~ICANON;
-  old.c_lflag &= ~ECHO;
-  old.c_cc[VMIN] = 0;
-  old.c_cc[VTIME] = 1;
-  if (tcsetattr(0, TCSANOW, &old) < 0) {
-    perror("tcsetattr ICANON");
+  ~TerminalModeGuard() {
+    if (active_) {
+      tcsetattr(STDIN_FILENO, TCSADRAIN, &orig_);
+    }
   }
-  if (read(0, &buf, 1) < 0) {
-    perror("read()");
-  }
-  old.c_lflag |= ICANON;
-  old.c_lflag |= ECHO;
-  if (tcsetattr(0, TCSADRAIN, &old) < 0) {
-    perror("tcsetattr ~ICANON");
-  }
-  return buf;
-}
+  bool active() const { return active_; }
+
+ private:
+  struct termios orig_{};
+  bool active_ = false;
+};
+}  // namespace
 
 void Player::ThreadFunc_Term() {
+  TerminalModeGuard guard;
+  if (!guard.active()) {
+    return;
+  }
+  struct pollfd pfd{};
+  pfd.fd = STDIN_FILENO;
+  pfd.events = POLLIN;
   while (!is_stopped_.load()) {
-    char ch = Getch();
+    const int rc = poll(&pfd, 1, 100);
+    if (rc <= 0 || (pfd.revents & POLLIN) == 0) {
+      continue;
+    }
+    char ch = 0;
+    if (read(STDIN_FILENO, &ch, 1) != 1) {
+      continue;
+    }
     switch (ch) {
       case 's':
         is_playonce_ = true;

@@ -79,6 +79,7 @@ void PlayTaskProducer::Stop() {
   if (!is_stopped_.exchange(true)) {
     return;
   }
+  task_buffer_->Close();
   if (produce_th_ != nullptr && produce_th_->joinable()) {
     produce_th_->join();
     produce_th_ = nullptr;
@@ -111,15 +112,13 @@ bool PlayTaskProducer::ReadRecordInfo() {
     for (auto& channel_name : channel_list) {
       if (play_param_.black_channels.find(channel_name) !=
           play_param_.black_channels.end()) {
-        // minus the black message number from record file header
-        total_msg_num_ -= record_reader->GetMessageNumber(channel_name);
         continue;
       }
 
       auto& msg_type = record_reader->GetMessageType(channel_name);
       msg_types_[channel_name] = msg_type;
 
-      if (!play_param_.is_play_all_channels &&
+      if (play_param_.is_play_all_channels ||
           play_param_.channels_to_play.count(channel_name) > 0) {
         total_msg_num_ += record_reader->GetMessageNumber(channel_name);
       }
@@ -133,9 +132,6 @@ bool PlayTaskProducer::ReadRecordInfo() {
     }
 
     auto& header = record_reader->GetHeader();
-    if (play_param_.is_play_all_channels) {
-      total_msg_num_ += header.message_number();
-    }
 
     if (header.begin_time() < earliest_begin_time_) {
       earliest_begin_time_ = header.begin_time();
@@ -197,6 +193,16 @@ bool PlayTaskProducer::CreateWriters() {
     return false;
   }
 
+  if (play_param_.publish_clock) {
+    clock_writer_ =
+        node_->CreateWriter<proto::Clock>(play_param_.clock_channel);
+    if (clock_writer_ == nullptr) {
+      AERROR << "create clock writer failed. channel: "
+             << play_param_.clock_channel;
+      return false;
+    }
+  }
+
   for (auto& item : msg_types_) {
     auto& channel_name = item.first;
     auto& msg_type = item.second;
@@ -242,22 +248,28 @@ bool PlayTaskProducer::CreateWriters() {
 void PlayTaskProducer::ThreadFunc() {
   const uint64_t loop_time_ns =
       play_param_.end_time_ns - play_param_.begin_time_ns;
-  uint64_t avg_interval_time_ns = kSleepIntervalNanoSec;
-  if (total_msg_num_ > 0) {
-    avg_interval_time_ns = loop_time_ns / total_msg_num_;
-  }
 
   double avg_freq_hz = static_cast<double>(total_msg_num_) /
                        (static_cast<double>(loop_time_ns) * 1e-9);
-  uint32_t preload_size = (uint32_t)avg_freq_hz * play_param_.preload_time_s;
+  uint32_t preload_size =
+      static_cast<uint32_t>(avg_freq_hz * play_param_.preload_time_s);
   AINFO << "preload_size: " << preload_size;
   if (preload_size < kMinTaskBufferSize) {
     preload_size = kMinTaskBufferSize;
   }
 
+  std::set<std::string> effective_channels = play_param_.channels_to_play;
+  if (effective_channels.empty() && !play_param_.black_channels.empty()) {
+    for (const auto& entry : writers_) {
+      effective_channels.insert(entry.first);
+    }
+    for (const auto& entry : pod_writers_) {
+      effective_channels.insert(entry.first);
+    }
+  }
   auto record_viewer = std::make_shared<RecordViewer>(
       record_readers_, play_param_.begin_time_ns, play_param_.end_time_ns,
-      play_param_.channels_to_play);
+      effective_channels);
 
   uint32_t loop_num = 0;
   while (!is_stopped_.load()) {
@@ -267,8 +279,7 @@ void PlayTaskProducer::ThreadFunc() {
 
     while (itr != itr_end && !is_stopped_.load()) {
       while (!is_stopped_.load() && task_buffer_->Size() > preload_size) {
-        std::this_thread::sleep_for(
-            std::chrono::nanoseconds(avg_interval_time_ns));
+        task_buffer_->WaitForSpace(preload_size, std::chrono::milliseconds(50));
       }
       for (; itr != itr_end && !is_stopped_.load(); ++itr) {
         if (task_buffer_->Size() > preload_size) {
@@ -294,7 +305,8 @@ void PlayTaskProducer::ThreadFunc() {
           continue;
         }
 
-        auto raw_msg = std::make_shared<message::RawMessage>(itr->content);
+        auto raw_msg =
+            std::make_shared<message::RawMessage>(std::move(itr->content));
         auto task = std::make_shared<PlayTask>(
             raw_msg, search->second, itr->time, itr->time + plus_time_ns);
         task_buffer_->Push(task);

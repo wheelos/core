@@ -60,13 +60,16 @@ void SubListener::onNewDataMessage(eprosima::fastrtps::Subscriber* sub) {
   msg_info_.set_spare_id(spare_id);
 
   uint64_t seq_num =
-      ((int64_t)m_info.related_sample_identity.sequence_number().high) << 32 |
-      m_info.related_sample_identity.sequence_number().low;
+      (static_cast<uint64_t>(
+           m_info.related_sample_identity.sequence_number().high)
+       << 32) |
+      static_cast<uint64_t>(
+          m_info.related_sample_identity.sequence_number().low);
   msg_info_.set_seq_num(seq_num);
 
-  // fetch message string
+  // Move payload string out of the local UnderlayMessage to avoid a full copy.
   std::shared_ptr<std::string> msg_str =
-      std::make_shared<std::string>(m.data());
+      std::make_shared<std::string>(std::move(m.data()));
 
   // callback
   callback(channel_id, msg_str, msg_info_);

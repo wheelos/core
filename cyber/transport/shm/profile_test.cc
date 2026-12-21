@@ -13,6 +13,8 @@
 // limitations under the License.
 
 #include "cyber/transport/shm/profile.h"
+#include "cyber/transport/shm/segment_factory.h"
+#include "cyber/transport/shm/shm_conf.h"
 
 #include "gtest/gtest.h"
 
@@ -27,6 +29,16 @@ TEST(TransportProfileRecorderTest, generate_toml) {
   const auto toml = TransportProfileRecorder::Instance()->GenerateToml();
   EXPECT_NE(toml.find("profile_test"), std::string::npos);
   EXPECT_NE(toml.find("max_payload_size = 256"), std::string::npos);
+}
+
+TEST(SegmentSafetyTest, RejectsPayloadExceedingMaxCeiling) {
+  const auto channel_id =
+      common::GlobalData::RegisterChannel("shm_max_ceiling_guard_test");
+  auto segment = SegmentFactory::CreateSegment(channel_id);
+  ASSERT_NE(segment, nullptr);
+  WritableBlock wb;
+  EXPECT_FALSE(
+      segment->AcquireBlockToWrite(ShmConf::MaxMessageSize() + 1, &wb));
 }
 
 }  // namespace transport

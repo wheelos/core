@@ -347,6 +347,172 @@ TEST(RecordFileTest, TestIndex) {
   }
 }
 
+TEST(RecordFileTest, TestLightweightOpenAndDirectWrite) {
+  const std::string path = "record_file_lightweight_test.record";
+  {
+    RecordFileWriter rfw;
+    ASSERT_TRUE(rfw.Open(path));
+    Header header = HeaderBuilder::GetHeaderWithChunkParams(0, 1024);
+    header.set_segment_interval(0);
+    header.set_segment_raw_size(0);
+    ASSERT_TRUE(rfw.WriteHeader(header));
+
+    Channel chan;
+    chan.set_name(kChan1);
+    chan.set_message_type(kMsgType);
+    chan.set_proto_desc(kStr10B);
+    ASSERT_TRUE(rfw.WriteChannel(chan));
+
+    const std::string binary_payload("\x01\x00\x02\x00\xFF\x00\x03", 7);
+    for (int i = 0; i < 64; ++i) {
+      ASSERT_TRUE(rfw.WriteMessage(kChan1, static_cast<uint64_t>(1000 + i),
+                                   binary_payload.data(),
+                                   binary_payload.size()));
+    }
+    rfw.Close();
+    ASSERT_TRUE(rfw.GetHeader().is_complete());
+    EXPECT_EQ(64U, rfw.GetHeader().message_number());
+  }
+
+  RecordFileReader reader;
+  ASSERT_TRUE(reader.Open(path, RecordFileReader::OpenMode::kLightweight));
+  EXPECT_FALSE(reader.IsUsingIoUring());
+  EXPECT_EQ(64U, reader.GetHeader().message_number());
+  ASSERT_TRUE(reader.ReadIndex());
+  EXPECT_GT(reader.GetIndex().indexes_size(), 0);
+
+  Section sec;
+  size_t read_messages = 0;
+  const std::string expected_payload("\x01\x00\x02\x00\xFF\x00\x03", 7);
+  while (!reader.EndOfFile() && reader.ReadSection(&sec)) {
+    if (sec.type == SectionType::SECTION_INDEX) {
+      break;
+    }
+    if (sec.type == SectionType::SECTION_CHUNK_BODY) {
+      ChunkBody body;
+      ASSERT_TRUE(reader.ReadSection<ChunkBody>(sec.size, &body));
+      for (int i = 0; i < body.messages_size(); ++i) {
+        EXPECT_EQ(expected_payload, body.messages(i).content());
+        ++read_messages;
+      }
+    } else {
+      ASSERT_TRUE(reader.SkipSection(sec.size));
+    }
+  }
+  EXPECT_EQ(64U, read_messages);
+  reader.Close();
+  EXPECT_EQ(0, remove(path.c_str()));
+}
+
+TEST(RecordFileTest, TestMultiChunkFlushQueueIntegrity) {
+  const std::string path = "record_file_multichunk_test.record";
+  constexpr size_t kTotalMessages = 200;
+  const std::string payload(512, 'Z');
+  {
+    RecordFileWriter rfw;
+    ASSERT_TRUE(rfw.Open(path));
+    Header header = HeaderBuilder::GetHeaderWithChunkParams(0, 2048);
+    header.set_segment_interval(0);
+    header.set_segment_raw_size(0);
+    ASSERT_TRUE(rfw.WriteHeader(header));
+
+    Channel chan;
+    chan.set_name(kChan1);
+    chan.set_message_type(kMsgType);
+    chan.set_proto_desc(kStr10B);
+    ASSERT_TRUE(rfw.WriteChannel(chan));
+
+    for (size_t i = 0; i < kTotalMessages; ++i) {
+      ASSERT_TRUE(rfw.WriteMessage(kChan1, static_cast<uint64_t>(10000 + i),
+                                   payload.data(), payload.size()));
+    }
+    rfw.Close();
+    EXPECT_TRUE(rfw.GetHeader().is_complete());
+    EXPECT_GT(rfw.GetHeader().chunk_number(), 10U);
+    EXPECT_EQ(kTotalMessages, rfw.GetHeader().message_number());
+  }
+
+  RecordFileReader reader;
+  ASSERT_TRUE(reader.Open(path, RecordFileReader::OpenMode::kStreaming));
+  Section sec;
+  size_t count = 0;
+  while (!reader.EndOfFile() && reader.ReadSection(&sec)) {
+    if (sec.type == SectionType::SECTION_INDEX) {
+      break;
+    }
+    if (sec.type == SectionType::SECTION_CHUNK_BODY) {
+      ChunkBody body;
+      ASSERT_TRUE(reader.ReadSection<ChunkBody>(sec.size, &body));
+      for (int i = 0; i < body.messages_size(); ++i) {
+        EXPECT_EQ(10000U + count, body.messages(i).time());
+        EXPECT_EQ(payload.size(), body.messages(i).content().size());
+        ++count;
+      }
+    } else {
+      ASSERT_TRUE(reader.SkipSection(sec.size));
+    }
+  }
+  EXPECT_EQ(kTotalMessages, count);
+  reader.Close();
+  EXPECT_EQ(0, remove(path.c_str()));
+}
+
+TEST(RecordFileTest, TestOversizedMessageCrossesSlotBoundaryWithNullBytes) {
+  const std::string path = "record_file_oversized_test.record";
+  constexpr size_t kLargeSize = 3 * 1024 * 1024 + 137;  // > 2 MiB io_uring slot
+  std::string large_payload(kLargeSize, '\0');
+  for (size_t i = 0; i < kLargeSize; i += 4096) {
+    large_payload[i] = static_cast<char>((i / 4096) & 0x7F);
+  }
+  large_payload.back() = static_cast<char>(0x5A);
+
+  {
+    RecordFileWriter rfw;
+    ASSERT_TRUE(rfw.Open(path));
+    Header header = HeaderBuilder::GetHeaderWithChunkParams(0, 0);
+    header.set_segment_interval(0);
+    header.set_segment_raw_size(0);
+    ASSERT_TRUE(rfw.WriteHeader(header));
+
+    Channel chan;
+    chan.set_name(kChan1);
+    chan.set_message_type(kMsgType);
+    chan.set_proto_desc(kStr10B);
+    ASSERT_TRUE(rfw.WriteChannel(chan));
+    ASSERT_TRUE(rfw.WriteMessage(kChan1, 123456789ULL, large_payload.data(),
+                                 large_payload.size()));
+    rfw.Close();
+    EXPECT_TRUE(rfw.GetHeader().is_complete());
+    EXPECT_EQ(1U, rfw.GetHeader().message_number());
+  }
+
+  for (const auto mode : {RecordFileReader::OpenMode::kStreaming,
+                          RecordFileReader::OpenMode::kLightweight}) {
+    RecordFileReader reader;
+    ASSERT_TRUE(reader.Open(path, mode));
+    Section sec;
+    bool found = false;
+    while (!reader.EndOfFile() && reader.ReadSection(&sec)) {
+      if (sec.type == SectionType::SECTION_INDEX) {
+        break;
+      }
+      if (sec.type == SectionType::SECTION_CHUNK_BODY) {
+        ChunkBody body;
+        ASSERT_TRUE(reader.ReadSection<ChunkBody>(sec.size, &body));
+        ASSERT_EQ(1, body.messages_size());
+        EXPECT_EQ(large_payload.size(), body.messages(0).content().size());
+        EXPECT_EQ(large_payload, body.messages(0).content());
+        found = true;
+      } else {
+        ASSERT_TRUE(reader.SkipSection(sec.size));
+      }
+    }
+    EXPECT_TRUE(found);
+    reader.Close();
+  }
+  EXPECT_EQ(0, remove(path.c_str()));
+}
+
 }  // namespace record
 }  // namespace cyber
 }  // namespace apollo

@@ -26,6 +26,7 @@
 #include "cyber/cyber.h"
 #include "cyber/message/raw_message.h"
 #include "cyber/tools/cyber_monitor/general_message_base.h"
+#include "cyber/transport/message/pod_message.h"
 
 class CyberTopologyMessage;
 class GeneralMessage;
@@ -64,10 +65,18 @@ class GeneralChannelMessage : public GeneralMessageBase {
     std::lock_guard<std::mutex> lock(metadata_lock_);
     message_type_ = msgTypeName;
   }
-  const std::string& message_type(void) const { return message_type_; }
+  std::string message_type(void) const {
+    std::lock_guard<std::mutex> lock(metadata_lock_);
+    return message_type_;
+  }
   void set_proto_desc(const std::string& proto_desc) {
     std::lock_guard<std::mutex> lock(metadata_lock_);
     proto_desc_ = proto_desc;
+  }
+  bool IsPodChannel(void) const {
+    std::lock_guard<std::mutex> lock(metadata_lock_);
+    return message_type_ == apollo::cyber::transport::PodMessage::TypeName() ||
+           apollo::cyber::transport::IsPodSchemaDescriptor(proto_desc_);
   }
   void set_qos_profile(
       const apollo::cyber::proto::QosProfile& qos_profile) {
@@ -80,9 +89,16 @@ class GeneralChannelMessage : public GeneralMessageBase {
     std::lock_guard<std::mutex> lock(lifecycle_lock_);
     return channel_reader_ != nullptr;
   }
-  bool has_message_come(void) const { return has_message_come_; }
+  bool has_message_come(void) const {
+    return has_message_come_.load(std::memory_order_acquire);
+  }
+  uint64_t msg_seq(void) const {
+    return msg_seq_.load(std::memory_order_acquire);
+  }
 
   double frame_ratio(void) override;
+  double ComputeFrameRatio(uint64_t now_mono_ns, bool force_enabled = false);
+  void RecordMessageArrival(uint64_t now_mono_ns);
 
   const std::string& NodeName(void) const { return node_name_; }
 
@@ -101,10 +117,6 @@ class GeneralChannelMessage : public GeneralMessageBase {
 
   void CloseChannel(void);
 
- private:
-  struct CallbackState;
-  enum class ChannelLifecycle { Closed, Opening, Open, Closing };
-
   explicit GeneralChannelMessage(apollo::cyber::Node* channel_node,
                                  const std::string& node_name,
                                  RenderableMessage* parent = nullptr)
@@ -115,8 +127,9 @@ class GeneralChannelMessage : public GeneralMessageBase {
         proto_desc_(),
         has_qos_profile_(false),
         frame_counter_(0),
-        last_time_(apollo::cyber::Time::MonoTime()),
-        msg_time_(last_time_.ToNanosecond() + 1),
+        msg_seq_(0),
+        msg_time_ns_(0),
+        time_last_calc_ns_(0),
         channel_node_(channel_node),
         node_name_(node_name),
         channel_name_(),
@@ -130,7 +143,16 @@ class GeneralChannelMessage : public GeneralMessageBase {
         lifecycle_state_(ChannelLifecycle::Closed),
         metadata_lock_(),
         inner_lock_(),
-        raw_msg_class_(nullptr) {}
+        raw_msg_class_(nullptr),
+        rendered_msg_seq_(0),
+        rendered_width_(0),
+        rendered_lines_(0),
+        parsed_ok_(false),
+        has_rendered_msg_(false) {}
+
+ private:
+  struct CallbackState;
+  enum class ChannelLifecycle { Closed, Opening, Open, Closing };
 
   GeneralChannelMessage(const GeneralChannelMessage&) = delete;
   GeneralChannelMessage& operator=(const GeneralChannelMessage&) = delete;
@@ -156,12 +178,20 @@ class GeneralChannelMessage : public GeneralMessageBase {
 
   void UpdateRawMessage(
       const std::shared_ptr<apollo::cyber::message::RawMessage>& raw_msg) {
-    set_has_message_come(true);
-    msg_time_ = apollo::cyber::Time::MonoTime();
-    ++frame_counter_;
-    std::lock_guard<std::mutex> _g(inner_lock_);
-    channel_message_.reset();
-    channel_message_ = raw_msg;
+    {
+      std::lock_guard<std::mutex> _g(inner_lock_);
+      channel_message_ = raw_msg;
+    }
+    RecordMessageArrival(apollo::cyber::Time::MonoTime().ToNanosecond());
+  }
+
+  void UpdatePodMessage(
+      const std::shared_ptr<apollo::cyber::transport::PodMessage>& pod_msg) {
+    {
+      std::lock_guard<std::mutex> _g(inner_lock_);
+      pod_message_ = pod_msg;
+    }
+    RecordMessageArrival(apollo::cyber::Time::MonoTime().ToNanosecond());
   }
 
   std::shared_ptr<apollo::cyber::message::RawMessage> CopyMsgPtr(void) const {
@@ -173,24 +203,36 @@ class GeneralChannelMessage : public GeneralMessageBase {
     return channel_msg;
   }
 
+  std::shared_ptr<apollo::cyber::transport::PodMessage> CopyPodMsgPtr(
+      void) const {
+    decltype(pod_message_) pod_msg;
+    {
+      std::lock_guard<std::mutex> g(inner_lock_);
+      pod_msg = pod_message_;
+    }
+    return pod_msg;
+  }
+
   GeneralChannelMessage* OpenChannel(const std::string& channel_name);
 
   void RenderDebugString(const Screen* s, int key, int* line_no);
   void RenderInfo(const Screen* s, int key, int* line_no);
 
-  void set_has_message_come(bool b) { has_message_come_ = b; }
+  void set_has_message_come(bool b) {
+    has_message_come_.store(b, std::memory_order_release);
+  }
 
   enum class State { ShowDebugString, ShowInfo } current_state_;
 
-  bool has_message_come_;
+  std::atomic<bool> has_message_come_;
   std::string message_type_;
   std::string proto_desc_;
   apollo::cyber::proto::QosProfile qos_profile_;
   bool has_qos_profile_;
   std::atomic<int> frame_counter_;
-  apollo::cyber::Time last_time_;
-  apollo::cyber::Time msg_time_;
-  apollo::cyber::Time time_last_calc_ = apollo::cyber::Time::MonoTime();
+  std::atomic<uint64_t> msg_seq_;
+  std::atomic<uint64_t> msg_time_ns_;
+  uint64_t time_last_calc_ns_;
 
   apollo::cyber::Node* channel_node_;
 
@@ -201,8 +243,8 @@ class GeneralChannelMessage : public GeneralMessageBase {
   std::vector<std::string> writers_;
 
   std::shared_ptr<apollo::cyber::message::RawMessage> channel_message_;
-  std::shared_ptr<apollo::cyber::Reader<apollo::cyber::message::RawMessage>>
-      channel_reader_;
+  std::shared_ptr<apollo::cyber::transport::PodMessage> pod_message_;
+  std::shared_ptr<apollo::cyber::ReaderBase> channel_reader_;
   std::shared_ptr<CallbackState> callback_state_;
   mutable std::mutex lifecycle_lock_;
   std::condition_variable lifecycle_cv_;
@@ -211,6 +253,11 @@ class GeneralChannelMessage : public GeneralMessageBase {
   mutable std::mutex inner_lock_;
 
   google::protobuf::Message* raw_msg_class_;
+  uint64_t rendered_msg_seq_;
+  int rendered_width_;
+  int rendered_lines_;
+  bool parsed_ok_;
+  bool has_rendered_msg_;
 
   friend class CyberTopologyMessage;
   friend class GeneralMessage;

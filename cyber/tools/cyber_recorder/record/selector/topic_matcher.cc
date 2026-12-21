@@ -15,22 +15,38 @@
 #include "cyber/tools/cyber_recorder/record/selector/topic_matcher.h"
 
 #include <regex>
+#include <utility>
 
 namespace apollo {
 namespace cyber {
 namespace record {
 
+CompiledTopicMatcher::CompiledTopicMatcher(const SelectorMatchType match_type,
+                                           std::string match_expression)
+    : match_type_(match_type), expression_(std::move(match_expression)) {
+  if (match_type_ == SelectorMatchType::kRegex) {
+    try {
+      regex_ = std::regex(expression_, std::regex::ECMAScript | std::regex::optimize);
+    } catch (const std::regex_error&) {
+      valid_ = false;
+    }
+  }
+}
+
+bool CompiledTopicMatcher::Matches(const std::string& topic) const {
+  if (!valid_) {
+    return false;
+  }
+  if (match_type_ == SelectorMatchType::kChannel) {
+    return expression_ == topic;
+  }
+  return std::regex_match(topic, regex_);
+}
+
 bool TopicMatchesRule(const SelectorMatchType match_type,
                       const std::string& match_expression,
                       const std::string& topic) {
-  if (match_type == SelectorMatchType::kChannel) {
-    return match_expression == topic;
-  }
-  try {
-    return std::regex_match(topic, std::regex(match_expression));
-  } catch (const std::regex_error&) {
-    return false;
-  }
+  return CompiledTopicMatcher(match_type, match_expression).Matches(topic);
 }
 
 }  // namespace record

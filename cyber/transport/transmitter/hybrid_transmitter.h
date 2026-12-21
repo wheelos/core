@@ -135,7 +135,7 @@ class HybridTransmitter : public Transmitter<M> {
   HistoryPtr history_;
   TransmitterMap transmitters_;
   ReceiverMap receivers_;
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
   std::mutex enable_mutex_;
 
   CommunicationModePtr mode_;
@@ -267,9 +267,15 @@ bool HybridTransmitter<M>::Transmit(const MessagePtr& msg,
 
 template <typename M>
 bool HybridTransmitter<M>::IsLoanSupported() const {
-  auto it = transmitters_.find(OptionalMode::ICEORYX);
-  return it != transmitters_.end() && it->second != nullptr &&
-         it->second->IsLoanSupported();
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (const auto mode : {OptionalMode::ICEORYX, OptionalMode::SHM}) {
+    auto it = transmitters_.find(mode);
+    if (it != transmitters_.end() && it->second != nullptr &&
+        it->second->IsLoanSupported()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 template <typename M>
@@ -413,8 +419,11 @@ void HybridTransmitter<M>::InitTransmitters() {
 
 template <typename M>
 void HybridTransmitter<M>::ClearTransmitters() {
+  std::lock_guard<std::mutex> lock(mutex_);
   for (auto& item : transmitters_) {
-    item.second->Disable();
+    if (item.second != nullptr) {
+      item.second->Disable();
+    }
   }
   transmitters_.clear();
 }

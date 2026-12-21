@@ -14,6 +14,8 @@
 
 #include "cyber/tools/cyber_recorder/record/selector/policy_resolver.h"
 
+#include <chrono>
+
 #include "gtest/gtest.h"
 
 namespace apollo {
@@ -49,6 +51,31 @@ TEST(PolicyResolverTest, SelectsFirstMatchedPolicyAndTracksShadowedRules) {
   EXPECT_EQ("default", fallback.selected_rule);
   EXPECT_EQ("default", fallback.policy.name);
   EXPECT_FALSE(fallback.has_conflict);
+}
+
+TEST(PolicyResolverTest, HandlesInvalidRegexAndUsesPrecompiledMatchers) {
+  PolicyResolverConfig config;
+  config.default_policy.name = "default";
+  config.rules = {
+      {"broken_regex", SelectorMatchType::kRegex, "[unclosed(",
+       {"broken_regex", 0, 1.0, 0, "none"}},
+      {"lidar_regex", SelectorMatchType::kRegex, "^/sensor/lidar/[0-9]+$",
+       {"lidar_regex", 0, 10.0, 0, "none"}},
+  };
+
+  PolicyResolver resolver(config);
+  EXPECT_EQ("default", resolver.Resolve("/sensor/camera/0").selected_rule);
+
+  const auto start = std::chrono::steady_clock::now();
+  for (int i = 0; i < 5000; ++i) {
+    const auto res = resolver.Resolve("/sensor/lidar/12");
+    ASSERT_EQ("lidar_regex", res.selected_rule);
+  }
+  const auto elapsed_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::steady_clock::now() - start)
+          .count();
+  EXPECT_LT(elapsed_ms, 500);
 }
 
 }  // namespace

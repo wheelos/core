@@ -41,6 +41,7 @@ class ShmConf {
   const uint64_t& block_buf_size() { return block_buf_size_; }
   const uint32_t& block_num() { return block_num_; }
   const uint64_t& managed_shm_size() { return managed_shm_size_; }
+  static uint64_t MaxMessageSize() { return MESSAGE_SIZE_MORE; }
 
  private:
   uint64_t GetCeilingMessageSize(const uint64_t& real_msg_size);

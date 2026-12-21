@@ -22,6 +22,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "cyber/proto/record.pb.h"
 
@@ -113,13 +114,28 @@ class RecordReader : public RecordBase {
    */
   std::set<std::string> GetChannelList() const override;
 
+  size_t ChunkIndexSize() const { return chunk_index_.size(); }
+  bool IsChunkIndexSorted() const { return chunk_index_sorted_; }
+  bool UsedIndexSeek() const { return used_index_seek_; }
+
  private:
+  struct ChunkIndexEntry {
+    uint64_t begin_time = 0;
+    uint64_t end_time = 0;
+    uint64_t position = 0;
+  };
+
   bool ReadNextChunk(uint64_t begin_time, uint64_t end_time);
+  bool TrySeekToChunk(uint64_t begin_time);
 
   bool is_valid_ = false;
   bool reach_end_ = false;
+  bool needs_initial_seek_ = true;
+  bool chunk_index_sorted_ = false;
+  bool used_index_seek_ = false;
   std::unique_ptr<proto::ChunkBody> chunk_ = nullptr;
   proto::Index index_;
+  std::vector<ChunkIndexEntry> chunk_index_;
   int message_index_ = 0;
   ChannelInfoMap channel_info_;
   FileReaderPtr file_reader_;

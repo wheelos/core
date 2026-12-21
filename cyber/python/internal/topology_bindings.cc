@@ -112,7 +112,7 @@ class NodeUtilsBinding {
     std::sort(nodes.begin(), nodes.end(),
               [](const proto::RoleAttributes& lhs,
                  const proto::RoleAttributes& rhs) {
-                return lhs.node_name().compare(rhs.node_name()) <= 0;
+                return lhs.node_name().compare(rhs.node_name()) < 0;
               });
     for (const auto& node : nodes) {
       node_names.emplace_back(node.node_name());
@@ -201,7 +201,7 @@ class ServiceUtilsBinding {
     std::sort(services.begin(), services.end(),
               [](const proto::RoleAttributes& lhs,
                  const proto::RoleAttributes& rhs) {
-                return lhs.service_name().compare(rhs.service_name()) <= 0;
+                return lhs.service_name().compare(rhs.service_name()) < 0;
               });
     for (const auto& service : services) {
       service_names.emplace_back(service.service_name());

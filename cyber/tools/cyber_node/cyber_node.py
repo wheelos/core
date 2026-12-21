@@ -17,6 +17,7 @@
 
 import os
 import sys
+import time
 
 from optparse import OptionParser
 
@@ -24,16 +25,40 @@ from pycyber import cyber
 from cyber.proto.role_attributes_pb2 import RoleAttributes
 
 
-def print_node_info(node_name, sleep_s=2):
-    raw_data = cyber.NodeUtils.get_node_attr(node_name, sleep_s)
+def _wait_for_discovery(get_snapshot, timeout_sec=3.0, settle_sec=0.3):
+    deadline = time.monotonic() + timeout_sec
+    snapshot = get_snapshot()
+    last_change = time.monotonic()
+    while time.monotonic() < deadline:
+        current = get_snapshot()
+        now = time.monotonic()
+        if current != snapshot:
+            snapshot = current
+            last_change = now
+        elif snapshot and now - last_change >= settle_sec:
+            break
+        time.sleep(0.05)
+    return snapshot
+
+
+def print_node_info(node_name, sleep_s=None):
+    if sleep_s is None:
+        raw_data = _wait_for_discovery(
+            lambda: cyber.NodeUtils.get_node_attr(node_name, 0)
+        )
+    else:
+        raw_data = cyber.NodeUtils.get_node_attr(node_name, sleep_s)
+    if not raw_data:
+        print("node [%s] not found" % node_name)
+        return False
     try:
         msg = RoleAttributes()
         msg.ParseFromString(raw_data)
         assert(node_name == msg.node_name)
-    except:
+    except Exception:
         print("RoleAttributes ParseFromString failed. size is ",
               len(raw_data))
-        return
+        return False
     print("Node:    \t%s" % msg.node_name)
     print("ProcessId: \t%d" % msg.process_id)
     print("Hostname:\t%s" % msg.host_name)
@@ -49,6 +74,7 @@ def print_node_info(node_name, sleep_s=2):
     for channel in writing_channels:
         print(channel)
     print("")
+    return True
 
 
 def _node_cmd_info(argv):
@@ -68,18 +94,22 @@ def _node_cmd_info(argv):
             parser.error(
                 """"-a/--all" option is expected to run w/o node name(s)""")
         else:
-            nodes = cyber.NodeUtils.get_nodes()
+            nodes = _wait_for_discovery(lambda: cyber.NodeUtils.get_nodes(0))
             for nodename in nodes:
                 print_node_info(nodename, 0)
     elif len(args) == 0:
         parser.error("No node name provided.")
     else:
+        all_ok = True
         for arg in args:
-            print_node_info(arg)
+            if not print_node_info(arg):
+                all_ok = False
+        if not all_ok:
+            sys.exit(1)
 
 
 def print_node_list():
-    nodes = cyber.NodeUtils.get_nodes()
+    nodes = _wait_for_discovery(lambda: cyber.NodeUtils.get_nodes(0))
     print("Number of active nodes: {}".format(len(nodes)))
     for node_name in sorted(nodes):
         print(node_name)

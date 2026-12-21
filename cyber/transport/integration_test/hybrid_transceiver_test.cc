@@ -67,8 +67,15 @@ class HybridTransmitterTestPeer {
     hybrid->transmitters_[mode] = transmitter;
   }
 
-  template <typename M>
-  static bool HasReceiver(HybridTransmitter<M>* hybrid, uint64_t id) {
+  static void SetTransmitterByMode(
+      HybridTransmitter<proto::UnitTest>* hybrid, OptionalMode mode,
+      const std::shared_ptr<Transmitter<proto::UnitTest>>& transmitter) {
+    std::lock_guard<std::mutex> lock(hybrid->mutex_);
+    hybrid->transmitters_[mode] = transmitter;
+  }
+
+  static bool HasReceiver(HybridTransmitter<proto::UnitTest>* hybrid,
+                          uint64_t id) {
     std::lock_guard<std::mutex> lock(hybrid->mutex_);
     for (const auto& item : hybrid->receivers_) {
       if (item.second.count(id) != 0) {
@@ -803,6 +810,31 @@ TEST_F(HybridTransceiverTest,
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   std::lock_guard<std::mutex> lock(mtx);
   EXPECT_EQ(msgs.size(), 0);
+}
+
+class LoanCapableTransmitter : public Transmitter<proto::UnitTest> {
+ public:
+  explicit LoanCapableTransmitter(const RoleAttributes& attr)
+      : Transmitter<proto::UnitTest>(attr) {}
+  void Enable() override {}
+  void Disable() override {}
+  bool Transmit(const MessagePtr&, const MessageInfo&) override { return true; }
+  bool IsLoanSupported() const override { return true; }
+};
+
+TEST_F(HybridTransceiverTest, IsLoanSupportedChecksShmBackend) {
+  auto hybrid =
+      std::dynamic_pointer_cast<HybridTransmitter<proto::UnitTest>>(
+          transmitter_a_);
+  ASSERT_NE(hybrid, nullptr);
+  auto shm_loan =
+      std::make_shared<LoanCapableTransmitter>(transmitter_a_->attributes());
+  HybridTransmitterTestPeer::SetTransmitterByMode(
+      hybrid.get(), OptionalMode::ICEORYX, nullptr);
+  HybridTransmitterTestPeer::SetTransmitterByMode(
+      hybrid.get(), OptionalMode::SHM,
+      std::static_pointer_cast<Transmitter<proto::UnitTest>>(shm_loan));
+  EXPECT_TRUE(hybrid->IsLoanSupported());
 }
 
 TEST_F(HybridTransceiverTest, DiffProcIceoryxRoutesPodToIceoryxAndProtoToShm) {

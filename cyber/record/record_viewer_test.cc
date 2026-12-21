@@ -224,6 +224,35 @@ TEST(RecordTest, mult_iterator_test) {
   ASSERT_FALSE(remove(kTestFile));
 }
 
+TEST(RecordTest, same_timestamp_fifo_order) {
+  const std::string fifo_file = "viewer_fifo_test.record";
+  constexpr uint64_t kSameTime = 5000000000ULL;
+  constexpr uint32_t kCount = 50;
+  {
+    RecordWriter writer;
+    writer.SetSizeOfFileSegmentation(0);
+    writer.SetIntervalOfFileSegmentation(0);
+    ASSERT_TRUE(writer.Open(fifo_file));
+    ASSERT_TRUE(
+        writer.WriteChannel(kChannelName1, kMessageType1, kProtoDesc1));
+    for (uint32_t i = 0; i < kCount; ++i) {
+      ASSERT_TRUE(
+          writer.WriteMessage(kChannelName1, std::to_string(i), kSameTime));
+    }
+    writer.Close();
+  }
+  auto reader = std::make_shared<RecordReader>(fifo_file);
+  RecordViewer viewer(reader);
+  uint32_t idx = 0;
+  for (auto& msg : viewer) {
+    EXPECT_EQ(kSameTime, msg.time);
+    EXPECT_EQ(std::to_string(idx), msg.content);
+    ++idx;
+  }
+  EXPECT_EQ(kCount, idx);
+  ASSERT_FALSE(remove(fifo_file.c_str()));
+}
+
 }  // namespace record
 }  // namespace cyber
 }  // namespace apollo

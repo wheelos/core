@@ -16,6 +16,8 @@
 
 #include "cyber/tools/cyber_recorder/split/spliter.h"
 
+#include <unordered_set>
+
 namespace apollo {
 namespace cyber {
 namespace record {
@@ -43,9 +45,12 @@ bool Spliter::Proc() {
            << begin_time_ << "end_time_: " << end_time_;
     return false;
   }
-  for (const auto& channel_name : white_channels_) {
-    if (std::find(black_channels_.begin(), black_channels_.end(),
-                  channel_name) != black_channels_.end()) {
+  const std::unordered_set<std::string> white_set(white_channels_.begin(),
+                                                  white_channels_.end());
+  const std::unordered_set<std::string> black_set(black_channels_.begin(),
+                                                  black_channels_.end());
+  for (const auto& channel_name : white_set) {
+    if (black_set.count(channel_name) > 0) {
       AERROR << "find channel in both of white list and black list, channel: "
              << channel_name;
       return false;
@@ -96,12 +101,11 @@ bool Spliter::Proc() {
           AERROR << "read channel section fail.";
           return false;
         }
-        if (white_channels_.empty() ||
-            std::find(white_channels_.begin(), white_channels_.end(),
-                      chan.name()) != white_channels_.end()) {
-          if (std::find(black_channels_.begin(), black_channels_.end(),
-                        chan.name()) == black_channels_.end()) {
-            writer_.WriteChannel(chan);
+        if ((white_set.empty() || white_set.count(chan.name()) > 0) &&
+            black_set.count(chan.name()) == 0) {
+          if (!writer_.WriteChannel(chan)) {
+            AERROR << "write channel section fail: " << chan.name();
+            return false;
           }
         }
         break;
@@ -129,22 +133,17 @@ bool Spliter::Proc() {
           return false;
         }
         for (int idx = 0; idx < cbd.messages_size(); ++idx) {
-          if (!white_channels_.empty() &&
-              std::find(white_channels_.begin(), white_channels_.end(),
-                        cbd.messages(idx).channel_name()) ==
-                  white_channels_.end()) {
+          const auto& msg = cbd.messages(idx);
+          if (!white_set.empty() && white_set.count(msg.channel_name()) == 0) {
             continue;
           }
-          if (std::find(black_channels_.begin(), black_channels_.end(),
-                        cbd.messages(idx).channel_name()) !=
-              black_channels_.end()) {
+          if (black_set.count(msg.channel_name()) > 0) {
             continue;
           }
-          if (cbd.messages(idx).time() < begin_time_ ||
-              cbd.messages(idx).time() > end_time_) {
+          if (msg.time() < begin_time_ || msg.time() > end_time_) {
             continue;
           }
-          if (!writer_.WriteMessage(cbd.messages(idx))) {
+          if (!writer_.WriteMessage(msg)) {
             AERROR << "add new message failed.";
             return false;
           }
@@ -158,6 +157,8 @@ bool Spliter::Proc() {
       }
     }  // end for switch
   }    // end for while
+  writer_.Close();
+  reader_.Close();
   AINFO << "split record file done.";
   return true;
 }  // end for Proc()

@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 
 package(default_visibility = ["//:internal"])
 
@@ -44,6 +44,7 @@ cc_library(
         "//cyber",
         "//cyber/message:raw_message",
         "//cyber/record:record_message",
+        "//cyber/transport/message:pod_message",
     ],
 )
 
@@ -76,4 +77,24 @@ cc_library(
 cc_library(
     name = "screen",
     hdrs = ["screen.h"],
+)
+
+cc_test(
+    name = "cyber_monitor_test",
+    size = "small",
+    srcs = [
+        "cyber_monitor_test.cc",
+        "general_channel_message.cc",
+        "general_message.cc",
+        "general_message_base.cc",
+        "renderable_message.cc",
+        "screen.cc",
+    ],
+    deps = [
+        ":cyber_topology_message",
+        ":general_channel_message",
+        "//cyber/transport/message:pod_message",
+        "@com_google_googletest//:gtest_main",
+        "@ncurses",
+    ],
 )

@@ -107,11 +107,8 @@ int GeneralMessage::Render(const Screen* s, int key) {
 
     clear();
 
-    auto channel_msg = channel_msg_ptr->CopyMsgPtr();
-    if (!channel_msg_ptr->raw_msg_class_->ParseFromString(
-            channel_msg->message)) {
-      s->AddStr(0, line_no++,
-                "Cannot Parse the message for Real-Time Updating");
+    if (channel_msg_ptr->raw_msg_class_ == nullptr) {
+      s->AddStr(0, line_no++, "Message descriptor unavailable");
       return line_no;
     }
 

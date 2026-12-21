@@ -57,6 +57,7 @@ bool PosixSegment::OpenOrCreate() {
   if (ftruncate(fd, conf_.managed_shm_size()) < 0) {
     AERROR << "ftruncate failed: " << strerror(errno);
     close(fd);
+    shm_unlink(shm_name_.c_str());
     return false;
   }
 
@@ -148,6 +149,11 @@ bool PosixSegment::OpenOnly() {
   struct stat file_attr;
   if (fstat(fd, &file_attr) < 0) {
     AERROR << "fstat failed: " << strerror(errno);
+    close(fd);
+    return false;
+  }
+  if (static_cast<size_t>(file_attr.st_size) < sizeof(State)) {
+    AWARN << "shm segment is not initialized yet, size=" << file_attr.st_size;
     close(fd);
     return false;
   }

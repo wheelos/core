@@ -257,24 +257,31 @@ bool RecordFileWriter::Open(const std::string& path) {
   chunk_raw_size_bytes_ = 0;
   io_failed_.store(false, std::memory_order_release);
   {
-    std::lock_guard<std::mutex> channel_lock(channel_map_mutex_);
-    channel_message_number_map_.clear();
-  }
-  {
     std::lock_guard<std::mutex> state_lock(state_mutex_);
+    channel_message_number_map_.clear();
+    free_chunks_.clear();
+    pending_flush_chunks_.clear();
     active_chunk_.reset(new (std::nothrow) Chunk());
-    flush_chunk_.reset(new (std::nothrow) Chunk());
-    if (active_chunk_ == nullptr || flush_chunk_ == nullptr) {
-      AERROR << "Allocate chunk buffers failed.";
+    if (active_chunk_ == nullptr) {
+      AERROR << "Allocate active chunk buffer failed.";
       close(fd_);
       fd_ = -1;
-      active_chunk_.reset();
-      flush_chunk_.reset();
       return false;
     }
     active_chunk_->body_bytes_.reserve(kInitialBodyReserveBytes);
-    flush_chunk_->body_bytes_.reserve(kInitialBodyReserveBytes);
-    flush_pending_ = false;
+    for (size_t i = 0; i < kFlushQueueDepth; ++i) {
+      std::unique_ptr<Chunk> slot(new (std::nothrow) Chunk());
+      if (slot == nullptr) {
+        AERROR << "Allocate flush chunk buffer failed.";
+        close(fd_);
+        fd_ = -1;
+        active_chunk_.reset();
+        free_chunks_.clear();
+        return false;
+      }
+      slot->body_bytes_.reserve(kInitialBodyReserveBytes);
+      free_chunks_.push_back(std::move(slot));
+    }
   }
 
   is_writing_.store(true, std::memory_order_release);
@@ -287,11 +294,24 @@ bool RecordFileWriter::WriteBuffers(const struct iovec* iov, int iovcnt,
   if (!EnsureFilePreallocatedLocked(offset + expected)) {
     return false;
   }
-  std::vector<struct iovec> pending(iov, iov + iovcnt);
+  std::array<struct iovec, 8> stack_iov;
+  std::vector<struct iovec> heap_iov;
+  struct iovec* pending = nullptr;
+  if (iovcnt <= static_cast<int>(stack_iov.size())) {
+    for (int i = 0; i < iovcnt; ++i) {
+      stack_iov[i] = iov[i];
+    }
+    pending = stack_iov.data();
+  } else {
+    heap_iov.assign(iov, iov + iovcnt);
+    pending = heap_iov.data();
+  }
+  int head = 0;
   size_t written_total = 0;
   while (written_total < expected) {
+    const int remaining_cnt = iovcnt - head;
     const ssize_t written =
-        pwritev(fd_, pending.data(), static_cast<int>(pending.size()),
+        pwritev(fd_, pending + head, remaining_cnt,
                 static_cast<off_t>(offset + written_total));
     if (written < 0) {
       if (errno == EINTR) {
@@ -309,14 +329,14 @@ bool RecordFileWriter::WriteBuffers(const struct iovec* iov, int iovcnt,
 
     written_total += static_cast<size_t>(written);
     size_t advance = static_cast<size_t>(written);
-    while (advance > 0 && !pending.empty()) {
-      if (advance >= pending.front().iov_len) {
-        advance -= pending.front().iov_len;
-        pending.erase(pending.begin());
+    while (advance > 0 && head < iovcnt) {
+      if (advance >= pending[head].iov_len) {
+        advance -= pending[head].iov_len;
+        ++head;
       } else {
-        pending.front().iov_base =
-            static_cast<char*>(pending.front().iov_base) + advance;
-        pending.front().iov_len -= advance;
+        pending[head].iov_base =
+            static_cast<char*>(pending[head].iov_base) + advance;
+        pending[head].iov_len -= advance;
         advance = 0;
       }
     }
@@ -410,20 +430,29 @@ bool RecordFileWriter::RotateActiveChunkLocked(
   if (active_chunk_ == nullptr || active_chunk_->empty()) {
     return true;
   }
-  while (flush_pending_ && !io_failed_.load(std::memory_order_acquire)) {
+  while (free_chunks_.empty() && !io_failed_.load(std::memory_order_acquire)) {
     flush_slot_cv_.wait(*state_lock);
   }
-  if (io_failed_.load(std::memory_order_acquire) || flush_chunk_ == nullptr) {
+  if (io_failed_.load(std::memory_order_acquire) || free_chunks_.empty()) {
     return false;
   }
-  std::swap(active_chunk_, flush_chunk_);
-  active_chunk_->clear();
-  flush_pending_ = true;
+  std::unique_ptr<Chunk> next_active = std::move(free_chunks_.front());
+  free_chunks_.pop_front();
+  next_active->clear();
+  pending_flush_chunks_.push_back(std::move(active_chunk_));
+  active_chunk_ = std::move(next_active);
   backend_cv_.notify_one();
   return true;
 }
 
 bool RecordFileWriter::WriteMessage(const proto::SingleMessage& message) {
+  return WriteMessage(message.channel_name(), message.time(),
+                      message.content().data(), message.content().size());
+}
+
+bool RecordFileWriter::WriteMessage(const std::string& channel_name,
+                                    uint64_t time_ns, const char* payload,
+                                    size_t payload_size) {
   if (!is_writing_.load(std::memory_order_acquire) ||
       io_failed_.load(std::memory_order_acquire)) {
     return false;
@@ -434,27 +463,22 @@ bool RecordFileWriter::WriteMessage(const proto::SingleMessage& message) {
     if (active_chunk_ == nullptr) {
       return false;
     }
-    active_chunk_->add(message);
+    active_chunk_->add(channel_name, time_ns, payload, payload_size);
+    auto it = channel_message_number_map_.find(channel_name);
+    if (it != channel_message_number_map_.end()) {
+      it->second++;
+    } else {
+      channel_message_number_map_.insert(std::make_pair(channel_name, 1));
+    }
     const bool over_interval =
         chunk_interval_ns_ > 0 &&
-        message.time() - active_chunk_->header_.begin_time() > chunk_interval_ns_;
+        time_ns - active_chunk_->header_.begin_time() > chunk_interval_ns_;
     const bool over_raw_size =
         chunk_raw_size_bytes_ > 0 &&
         active_chunk_->header_.raw_size() > chunk_raw_size_bytes_;
     if ((over_interval || over_raw_size) &&
         !RotateActiveChunkLocked(&state_lock)) {
       return false;
-    }
-  }
-
-  {
-    std::lock_guard<std::mutex> channel_lock(channel_map_mutex_);
-    auto it = channel_message_number_map_.find(message.channel_name());
-    if (it != channel_message_number_map_.end()) {
-      it->second++;
-    } else {
-      channel_message_number_map_.insert(
-          std::make_pair(message.channel_name(), 1));
     }
   }
   return !io_failed_.load(std::memory_order_acquire);
@@ -531,34 +555,38 @@ bool RecordFileWriter::WriteChunk(Chunk* chunk) {
 }
 
 void RecordFileWriter::BackendLoop() {
-  Chunk local_chunk;
-  local_chunk.body_bytes_.reserve(kInitialBodyReserveBytes);
   while (true) {
+    std::unique_ptr<Chunk> chunk_to_flush;
     {
       std::unique_lock<std::mutex> state_lock(state_mutex_);
       backend_cv_.wait(state_lock, [this] {
-        return flush_pending_ || !is_writing_.load(std::memory_order_acquire);
+        return !pending_flush_chunks_.empty() ||
+               !is_writing_.load(std::memory_order_acquire);
       });
-      if (!flush_pending_ && !is_writing_.load(std::memory_order_acquire)) {
+      if (pending_flush_chunks_.empty() &&
+          !is_writing_.load(std::memory_order_acquire)) {
         break;
       }
-      if (flush_chunk_ == nullptr) {
-        io_failed_.store(true, std::memory_order_release);
-        is_writing_.store(false, std::memory_order_release);
-        flush_slot_cv_.notify_all();
-        backend_cv_.notify_all();
-        break;
-      }
-      std::swap(local_chunk, *flush_chunk_);
-      flush_pending_ = false;
-      flush_slot_cv_.notify_all();
+      chunk_to_flush = std::move(pending_flush_chunks_.front());
+      pending_flush_chunks_.pop_front();
     }
 
     {
       std::lock_guard<std::mutex> io_lock(io_mutex_);
-      if (!WriteChunk(&local_chunk)) {
+      if (chunk_to_flush == nullptr || !WriteChunk(chunk_to_flush.get())) {
         io_failed_.store(true, std::memory_order_release);
       }
+    }
+    if (chunk_to_flush != nullptr) {
+      chunk_to_flush->clear();
+      if (chunk_to_flush->body_bytes_.capacity() < kInitialBodyReserveBytes) {
+        chunk_to_flush->body_bytes_.reserve(kInitialBodyReserveBytes);
+      }
+      {
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        free_chunks_.push_back(std::move(chunk_to_flush));
+      }
+      flush_slot_cv_.notify_one();
     }
     if (io_failed_.load(std::memory_order_acquire)) {
       is_writing_.store(false, std::memory_order_release);
@@ -566,16 +594,12 @@ void RecordFileWriter::BackendLoop() {
       backend_cv_.notify_all();
       break;
     }
-    local_chunk.clear();
-    if (local_chunk.body_bytes_.capacity() < kInitialBodyReserveBytes) {
-      local_chunk.body_bytes_.reserve(kInitialBodyReserveBytes);
-    }
   }
 }
 
 bool RecordFileWriter::WriteIndex() {
   {
-    std::lock_guard<std::mutex> channel_lock(channel_map_mutex_);
+    std::lock_guard<std::mutex> state_lock(state_mutex_);
     for (int i = 0; i < index_.indexes_size(); ++i) {
       SingleIndex* single_index = index_.mutable_indexes(i);
       if (single_index->type() != SectionType::SECTION_CHANNEL) {
@@ -607,15 +631,7 @@ void RecordFileWriter::Close() {
     std::unique_lock<std::mutex> state_lock(state_mutex_);
     if (!io_failed_.load(std::memory_order_acquire) && active_chunk_ != nullptr &&
         !active_chunk_->empty()) {
-      while (flush_pending_ && !io_failed_.load(std::memory_order_acquire)) {
-        flush_slot_cv_.wait(state_lock);
-      }
-      if (!io_failed_.load(std::memory_order_acquire) &&
-          flush_chunk_ != nullptr) {
-        std::swap(active_chunk_, flush_chunk_);
-        active_chunk_->clear();
-        flush_pending_ = true;
-      }
+      pending_flush_chunks_.push_back(std::move(active_chunk_));
     }
   }
   backend_cv_.notify_one();
@@ -665,14 +681,14 @@ void RecordFileWriter::Close() {
   {
     std::lock_guard<std::mutex> state_lock(state_mutex_);
     active_chunk_.reset();
-    flush_chunk_.reset();
-    flush_pending_ = false;
+    free_chunks_.clear();
+    pending_flush_chunks_.clear();
   }
 }
 
 uint64_t RecordFileWriter::GetMessageNumber(
     const std::string& channel_name) const {
-  std::lock_guard<std::mutex> channel_lock(channel_map_mutex_);
+  std::lock_guard<std::mutex> state_lock(state_mutex_);
   auto search = channel_message_number_map_.find(channel_name);
   if (search != channel_message_number_map_.end()) {
     return search->second;

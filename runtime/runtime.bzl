@@ -281,6 +281,7 @@ runtime_product = rule(
                 Label("//cyber/tools/cyber_monitor"): "bin/cyber_monitor",
                 Label("//cyber/tools/cyber_node:cyber_node.py"): "bin/cyber_node.py",
                 Label("//cyber/tools/cyber_channel:cyber_channel.py"): "bin/cyber_channel.py",
+                Label("//cyber/tools/cyber_diag:cyber_diag.py"): "bin/cyber_diag.py",
                 Label("//cyber/tools/cyber_service:cyber_service.py"): "bin/cyber_service.py",
             },
         ),

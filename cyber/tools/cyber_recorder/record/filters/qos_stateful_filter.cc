@@ -27,24 +27,26 @@ constexpr uint64_t kBandwidthWindowNs = 1000000000ULL;
 
 }  // namespace
 
-QosFilterDecision QosStatefulFilter::Evaluate(const std::string& topic,
-                                              const size_t payload_size,
-                                              const uint64_t record_time_ns,
-                                              const TopicPolicy& policy) {
+QosFilterDecision QosStatefulFilter::EvaluateChannel(
+    const size_t payload_size, const uint64_t record_time_ns,
+    const TopicPolicy& policy, QosChannelState* state) {
   QosFilterDecision decision;
   decision.compression = policy.compression;
 
-  std::lock_guard<std::mutex> lock(mutex_);
+  if (state == nullptr ||
+      (policy.max_rate_hz <= 0.0 && policy.drop_message_size_bytes == 0 &&
+       policy.max_bandwidth_bytes_per_sec == 0)) {
+    return decision;
+  }
 
   // Simple policy mode: either rate OR size-drop.
   if (policy.max_rate_hz > 0.0) {
     const uint64_t required_interval_ns = std::max<uint64_t>(
         1, static_cast<uint64_t>(
                std::llround(kNanosecondsPerSecond / policy.max_rate_hz)));
-    uint64_t& last_record_time_ns = last_record_time_ns_[topic];
-    if (last_record_time_ns != 0) {
-      const uint64_t elapsed_ns = record_time_ns > last_record_time_ns
-                                      ? record_time_ns - last_record_time_ns
+    if (state->last_record_time_ns != 0) {
+      const uint64_t elapsed_ns = record_time_ns > state->last_record_time_ns
+                                      ? record_time_ns - state->last_record_time_ns
                                       : 0;
       if (elapsed_ns < required_interval_ns) {
         decision.should_record = false;
@@ -52,7 +54,7 @@ QosFilterDecision QosStatefulFilter::Evaluate(const std::string& topic,
         return decision;
       }
     }
-    last_record_time_ns = record_time_ns;
+    state->last_record_time_ns = record_time_ns;
   } else if (policy.drop_message_size_bytes > 0 &&
              payload_size >= policy.drop_message_size_bytes) {
     decision.should_record = false;
@@ -61,22 +63,37 @@ QosFilterDecision QosStatefulFilter::Evaluate(const std::string& topic,
   }
 
   if (policy.max_bandwidth_bytes_per_sec > 0) {
-    BandwidthWindow& window = bandwidth_windows_[topic];
-    if (window.window_start_ns == 0 ||
-        record_time_ns >= window.window_start_ns + kBandwidthWindowNs) {
-      window.window_start_ns = record_time_ns;
-      window.bytes = 0;
+    if (state->window_start_ns == 0 ||
+        record_time_ns >= state->window_start_ns + kBandwidthWindowNs) {
+      state->window_start_ns = record_time_ns;
+      state->window_bytes = 0;
     }
     if (payload_size > policy.max_bandwidth_bytes_per_sec ||
-        window.bytes + payload_size > policy.max_bandwidth_bytes_per_sec) {
+        state->window_bytes + payload_size > policy.max_bandwidth_bytes_per_sec) {
       decision.should_record = false;
       decision.throttled_by_bandwidth = true;
       return decision;
     }
-    window.bytes += payload_size;
+    state->window_bytes += payload_size;
   }
 
   return decision;
+}
+
+QosFilterDecision QosStatefulFilter::Evaluate(const std::string& topic,
+                                              const size_t payload_size,
+                                              const uint64_t record_time_ns,
+                                              const TopicPolicy& policy) {
+  if (policy.max_rate_hz <= 0.0 && policy.drop_message_size_bytes == 0 &&
+      policy.max_bandwidth_bytes_per_sec == 0) {
+    QosFilterDecision decision;
+    decision.compression = policy.compression;
+    return decision;
+  }
+
+  std::lock_guard<std::mutex> lock(mutex_);
+  return EvaluateChannel(payload_size, record_time_ns, policy,
+                         &channel_states_[topic]);
 }
 
 }  // namespace record

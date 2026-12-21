@@ -174,26 +174,44 @@ bool GeneralChannelMessage::IsErrorCode(void* ptr) {
   return false;
 }
 
-double GeneralChannelMessage::frame_ratio(void) {
-  if (!is_enabled() || !has_message_come()) {
+void GeneralChannelMessage::RecordMessageArrival(uint64_t now_mono_ns) {
+  msg_time_ns_.store(now_mono_ns, std::memory_order_relaxed);
+  frame_counter_.fetch_add(1, std::memory_order_relaxed);
+  msg_seq_.fetch_add(1, std::memory_order_release);
+  has_message_come_.store(true, std::memory_order_release);
+}
+
+double GeneralChannelMessage::ComputeFrameRatio(uint64_t now_mono_ns,
+                                                bool force_enabled) {
+  if ((!force_enabled && !is_enabled()) || !has_message_come()) {
+    frame_ratio_ = 0.0;
     return 0.0;
   }
-  auto time_now = apollo::cyber::Time::MonoTime();
-  auto interval = time_now - time_last_calc_;
-  if (interval.ToNanosecond() > 1000000000) {
-    int old = frame_counter_;
-    while (!frame_counter_.compare_exchange_strong(old, 0)) {
+  if (time_last_calc_ns_ == 0 || now_mono_ns < time_last_calc_ns_) {
+    const bool jumped_backwards =
+        (time_last_calc_ns_ != 0 && now_mono_ns < time_last_calc_ns_);
+    time_last_calc_ns_ = now_mono_ns;
+    if (jumped_backwards) {
+      frame_counter_.store(0, std::memory_order_relaxed);
     }
-    if (old == 0) {
+    return frame_ratio_;
+  }
+  const uint64_t interval_ns = now_mono_ns - time_last_calc_ns_;
+  if (interval_ns > 1000000000ULL) {
+    const int count = frame_counter_.exchange(0, std::memory_order_relaxed);
+    time_last_calc_ns_ = now_mono_ns;
+    if (count <= 0) {
+      frame_ratio_ = 0.0;
       return 0.0;
     }
-    auto curMsgTime = msg_time_;
-    auto deltaTime = curMsgTime - last_time_;
-    frame_ratio_ = old / deltaTime.ToSecond();
-    last_time_ = curMsgTime;
-    time_last_calc_ = time_now;
+    frame_ratio_ = static_cast<double>(count) /
+                   (static_cast<double>(interval_ns) * 1e-9);
   }
   return frame_ratio_;
+}
+
+double GeneralChannelMessage::frame_ratio(void) {
+  return ComputeFrameRatio(apollo::cyber::Time::MonoTime().ToNanosecond());
 }
 
 GeneralChannelMessage* GeneralChannelMessage::OpenChannel(
@@ -214,19 +232,9 @@ GeneralChannelMessage* GeneralChannelMessage::OpenChannel(
   }
 
   auto callback_state = std::make_shared<CallbackState>(this);
-  auto callback = [callback_state](
-                      const std::shared_ptr<
-                          apollo::cyber::message::RawMessage>& raw_msg) {
-    auto* message = callback_state->Acquire();
-    if (message == nullptr) {
-      return;
-    }
-    CallbackState::CallbackLease callback_lease(callback_state.get());
-    message->UpdateRawMessage(raw_msg);
-  };
-
   apollo::cyber::proto::RoleAttributes role_attr;
   role_attr.set_channel_name(channel_name);
+  bool is_pod = false;
   {
     std::lock_guard<std::mutex> lock(metadata_lock_);
     if (!message_type_.empty()) {
@@ -238,11 +246,42 @@ GeneralChannelMessage* GeneralChannelMessage::OpenChannel(
     if (has_qos_profile_) {
       role_attr.mutable_qos_profile()->CopyFrom(qos_profile_);
     }
+    is_pod =
+        message_type_ == apollo::cyber::transport::PodMessage::TypeName() ||
+        apollo::cyber::transport::IsPodSchemaDescriptor(proto_desc_);
   }
 
-  auto channel_reader =
-      channel_node_->CreateReader<apollo::cyber::message::RawMessage>(
-          role_attr, callback);
+  std::shared_ptr<apollo::cyber::ReaderBase> channel_reader;
+  if (is_pod) {
+    auto callback =
+        [callback_state](
+            const std::shared_ptr<apollo::cyber::transport::PodMessage>&
+                pod_msg) {
+          auto* message = callback_state->Acquire();
+          if (message == nullptr) {
+            return;
+          }
+          CallbackState::CallbackLease callback_lease(callback_state.get());
+          message->UpdatePodMessage(pod_msg);
+        };
+    channel_reader =
+        channel_node_->CreateReader<apollo::cyber::transport::PodMessage>(
+            role_attr, callback);
+  } else {
+    auto callback = [callback_state](
+                        const std::shared_ptr<
+                            apollo::cyber::message::RawMessage>& raw_msg) {
+      auto* message = callback_state->Acquire();
+      if (message == nullptr) {
+        return;
+      }
+      CallbackState::CallbackLease callback_lease(callback_state.get());
+      message->UpdateRawMessage(raw_msg);
+    };
+    channel_reader =
+        channel_node_->CreateReader<apollo::cyber::message::RawMessage>(
+            role_attr, callback);
+  }
   if (channel_reader == nullptr) {
     callback_state->Disable();
     callback_state->WaitForCallbacks();
@@ -310,7 +349,7 @@ int GeneralChannelMessage::Render(const Screen* s, int key) {
 }
 
 void GeneralChannelMessage::RenderInfo(const Screen* s, int key, int* line_no) {
-  page_item_count_ = s->Height() - *line_no;
+  page_item_count_ = std::max(1, s->Height() - *line_no);
   pages_ = static_cast<int>(readers_.size() + writers_.size() + *line_no) /
                page_item_count_ +
            1;
@@ -329,7 +368,7 @@ void GeneralChannelMessage::RenderInfo(const Screen* s, int key, int* line_no) {
     y -= static_cast<unsigned int>(vec->size());
     vec = &writers_;
     iter = vec->cbegin();
-    while (y) {
+    while (iter != vec->cend() && y) {
       ++iter;
       --y;
     }
@@ -357,6 +396,30 @@ void GeneralChannelMessage::RenderInfo(const Screen* s, int key, int* line_no) {
 void GeneralChannelMessage::RenderDebugString(const Screen* s, int key,
                                               int* line_no) {
   if (has_message_come()) {
+    if (IsPodChannel()) {
+      s->AddStr(0, (*line_no)++, "FrameRatio: ");
+      std::ostringstream out_str;
+      out_str << std::fixed << std::setprecision(FrameRatio_Precision)
+              << frame_ratio();
+      s->AddStr(out_str.str().c_str());
+
+      auto pod_msg = CopyPodMsgPtr();
+      if (pod_msg == nullptr || pod_msg->header() == nullptr) {
+        s->AddStr(0, (*line_no)++, "No PodMessage header available");
+        return;
+      }
+      const auto* hdr = pod_msg->header();
+      out_str.str("");
+      out_str << "PodMessage frame_id=" << hdr->frame_id
+              << " timestamp_ns=" << hdr->timestamp_ns;
+      s->AddStr(0, (*line_no)++, out_str.str().c_str());
+      out_str.str("");
+      out_str << "payload_size=" << hdr->payload_size << " Bytes"
+              << " schema_hash=" << hdr->schema_hash;
+      s->AddStr(0, (*line_no)++, out_str.str().c_str());
+      return;
+    }
+
     if (raw_msg_class_ == nullptr) {
       auto rawFactory = apollo::cyber::message::ProtobufFactory::Instance();
       raw_msg_class_ = rawFactory->GenerateMessageByType(message_type());
@@ -373,6 +436,10 @@ void GeneralChannelMessage::RenderDebugString(const Screen* s, int key,
       s->AddStr(out_str.str().c_str());
 
       decltype(channel_message_) channel_msg = CopyMsgPtr();
+      if (channel_msg == nullptr) {
+        s->AddStr(0, (*line_no)++, "No Message Came");
+        return;
+      }
 
       if (channel_msg->message.size()) {
         s->AddStr(0, (*line_no)++, "RawMessage Size: ");
@@ -392,10 +459,22 @@ void GeneralChannelMessage::RenderDebugString(const Screen* s, int key,
                   << " KB)";
         }
         s->AddStr(out_str.str().c_str());
-        if (raw_msg_class_->ParseFromString(channel_msg->message)) {
-          int lcount = LineCount(*raw_msg_class_, s->Width());
-          page_item_count_ = s->Height() - *line_no;
-          pages_ = lcount / page_item_count_ + 1;
+
+        const uint64_t current_seq = msg_seq();
+        const bool message_changed =
+            !has_rendered_msg_ || current_seq != rendered_msg_seq_;
+        if (message_changed) {
+          parsed_ok_ = raw_msg_class_->ParseFromString(channel_msg->message);
+          rendered_msg_seq_ = current_seq;
+          has_rendered_msg_ = true;
+        }
+        if (parsed_ok_) {
+          if (message_changed || rendered_width_ != s->Width()) {
+            rendered_lines_ = LineCount(*raw_msg_class_, s->Width());
+            rendered_width_ = s->Width();
+          }
+          page_item_count_ = std::max(1, s->Height() - *line_no);
+          pages_ = rendered_lines_ / page_item_count_ + 1;
           SplitPages(key);
           int jump_lines = page_index_ * page_item_count_;
           jump_lines <<= 2;

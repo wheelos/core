@@ -93,12 +93,13 @@ void RtpsTransmitter<M>::Disable() {
 template <typename M>
 bool RtpsTransmitter<M>::Transmit(const MessagePtr& msg,
                                   const MessageInfo& msg_info) {
+  RETURN_VAL_IF_NULL(msg, false);
   return Transmit(*msg, msg_info);
 }
 
 template <typename M>
 bool RtpsTransmitter<M>::Transmit(const M& msg, const MessageInfo& msg_info) {
-  if (!this->enabled_) {
+  if (!this->enabled_ || participant_ == nullptr || publisher_ == nullptr) {
     ADEBUG << "not enable.";
     return false;
   }

@@ -49,7 +49,7 @@ using apollo::cyber::record::LoadRecorderConfigFromYamlFile;
 using apollo::cyber::record::ValidateChannelRateFilterConfig;
 using apollo::cyber::record::ValidateMessageSizeFilterConfig;
 
-const char INFO_OPTIONS[] = "h";
+const char INFO_OPTIONS[] = "jh";
 const char RECORD_OPTIONS[] = "o:ac:k:i:m:h";
 const char PLAY_OPTIONS[] = "f:ac:k:lr:b:e:s:d:p:h";
 const char SPLIT_OPTIONS[] = "f:o:c:k:b:e:h";
@@ -57,6 +57,9 @@ const char RECOVER_OPTIONS[] = "f:o:h";
 
 enum LongOnlyOptions {
   kConfigPathOption = 256,
+  kDropSizeOption = 257,
+  kMinFreeMbOption = 258,
+  kPlayClockOption = 259,
 };
 
 class CyberClearGuard {
@@ -82,7 +85,7 @@ void DisplayUsage(const std::string& binary) {
 
 void DisplayUsage(const std::string& binary, const std::string& command) {
   if (command == "info") {
-    std::cout << "usage: cyber_recorder info file" << std::endl;
+    std::cout << "usage: cyber_recorder info [--json] file" << std::endl;
     std::cout << "usage: " << binary << " " << command << " [options]"
               << std::endl;
     DisplayUsage(binary, command, INFO_OPTIONS);
@@ -96,8 +99,14 @@ void DisplayUsage(const std::string& binary, const std::string& command) {
     std::cout << "\tRecorder filter options:" << std::endl;
     std::cout << "\t--config <yaml>\t\t\trecorder pipeline config"
               << std::endl;
+    std::cout << "\t--drop-size <bytes>\t\tdrop messages >= bytes"
+              << std::endl;
+    std::cout << "\t--min-free-mb <MB>\t\tstop if free disk falls below MB"
+              << std::endl;
   } else if (command == "play") {
     DisplayUsage(binary, command, PLAY_OPTIONS);
+    std::cout << "\t--clock\t\t\t\tpublish playback timestamps to /clock"
+              << std::endl;
   } else if (command == "split") {
     DisplayUsage(binary, command, SPLIT_OPTIONS);
   } else if (command == "recover") {
@@ -168,6 +177,10 @@ void DisplayUsage(const std::string& binary, const std::string& command,
         std::cout << "\t-m, --segment-size <MB>\t\t\t" << command
                   << " segmented every n megabyte(s)" << std::endl;
         break;
+      case 'j':
+        std::cout << "\t-j, --json\t\t\t\toutput machine-readable JSON"
+                  << std::endl;
+        break;
       case 'h':
         std::cout << "\t-h, --help\t\t\t\tshow help message" << std::endl;
         break;
@@ -198,6 +211,7 @@ int main(int argc, char** argv) {
 
   int long_index = 0;
   static const struct option kInfoLongOpts[] = {
+      {"json", no_argument, nullptr, 'j'},
       {"help", no_argument, nullptr, 'h'},
       {nullptr, 0, nullptr, 0}};
   static const struct option kRecordLongOpts[] = {
@@ -208,6 +222,8 @@ int main(int argc, char** argv) {
       {"segment-interval", required_argument, nullptr, 'i'},
       {"segment-size", required_argument, nullptr, 'm'},
       {"config", required_argument, nullptr, kConfigPathOption},
+      {"drop-size", required_argument, nullptr, kDropSizeOption},
+      {"min-free-mb", required_argument, nullptr, kMinFreeMbOption},
       {"help", no_argument, nullptr, 'h'},
       {nullptr, 0, nullptr, 0}};
   static const struct option kPlayLongOpts[] = {
@@ -222,6 +238,7 @@ int main(int argc, char** argv) {
       {"start", required_argument, nullptr, 's'},
       {"delay", required_argument, nullptr, 'd'},
       {"preload", required_argument, nullptr, 'p'},
+      {"clock", no_argument, nullptr, kPlayClockOption},
       {"help", no_argument, nullptr, 'h'},
       {nullptr, 0, nullptr, 0}};
   static const struct option kSplitLongOpts[] = {
@@ -263,6 +280,9 @@ int main(int argc, char** argv) {
   std::vector<std::string> opt_black_channels;
   bool opt_all = false;
   bool opt_loop = false;
+  bool opt_clock = false;
+  bool opt_json = false;
+  uint64_t opt_min_free_mb = 0;
   float opt_rate = 1.0f;
   uint64_t opt_begin = 0;
   uint64_t opt_end = std::numeric_limits<uint64_t>::max();
@@ -418,27 +438,65 @@ int main(int argc, char** argv) {
           return -1;
         }
         break;
+      case 'j':
+        opt_json = true;
+        break;
       case 'h':
         DisplayUsage(binary, command);
         return 0;
       case kConfigPathOption:
         opt_config_path = std::string(optarg);
         break;
+      case kPlayClockOption:
+        opt_clock = true;
+        break;
+      case kDropSizeOption:
+        try {
+          const long long drop_bytes = std::stoll(optarg);
+          if (drop_bytes < 0) {
+            std::cout << "Argument is less than zero: --drop-size "
+                      << std::string(optarg) << std::endl;
+            return -1;
+          }
+          opt_message_size_filter_config.drop_message_size_bytes =
+              static_cast<uint64_t>(drop_bytes);
+        } catch (const std::exception&) {
+          std::cout << "Invalid argument: --drop-size " << std::string(optarg)
+                    << std::endl;
+          return -1;
+        }
+        break;
+      case kMinFreeMbOption:
+        try {
+          const long long min_mb = std::stoll(optarg);
+          if (min_mb < 0) {
+            std::cout << "Argument is less than zero: --min-free-mb "
+                      << std::string(optarg) << std::endl;
+            return -1;
+          }
+          opt_min_free_mb = static_cast<uint64_t>(min_mb);
+        } catch (const std::exception&) {
+          std::cout << "Invalid argument: --min-free-mb " << std::string(optarg)
+                    << std::endl;
+          return -1;
+        }
+        break;
       default:
         break;
     }
   } while (true);
 
-  // cyber_recorder info
+  // cyber_recorder info (offline: no Cyber runtime init required)
   if (command == "info") {
+    if (optind < argc) {
+      file_path = std::string(argv[optind]);
+    }
     if (file_path.empty()) {
-      std::cout << "usage: cyber_recorder info file" << std::endl;
+      std::cout << "usage: cyber_recorder info [--json] file" << std::endl;
       return -1;
     }
-    ::apollo::cyber::Init(argv[0]);
-    CyberClearGuard clear_guard;
     Info info;
-    bool info_result = info.Display(file_path);
+    bool info_result = info.Display(file_path, opt_json);
     return info_result ? 0 : -1;
   } else if (command == "recover") {
     if (opt_file_vec.empty()) {
@@ -453,8 +511,6 @@ int main(int argc, char** argv) {
       std::string default_output_file = opt_file_vec[0] + ".recover";
       opt_output_vec.push_back(default_output_file);
     }
-    ::apollo::cyber::Init(argv[0]);
-    CyberClearGuard clear_guard;
     Recoverer recoverer(opt_file_vec[0], opt_output_vec[0]);
     bool recover_result = recoverer.Proc();
     return recover_result ? 0 : -1;
@@ -470,6 +526,7 @@ int main(int argc, char** argv) {
     PlayParam play_param;
     play_param.is_play_all_channels = opt_all || opt_white_channels.empty();
     play_param.is_loop_playback = opt_loop;
+    play_param.publish_clock = opt_clock;
     play_param.play_rate = opt_rate;
     play_param.begin_time_ns = opt_begin;
     play_param.end_time_ns = opt_end;
@@ -533,12 +590,15 @@ int main(int argc, char** argv) {
     CyberClearGuard clear_guard;
     auto recorder =
         std::make_shared<Recorder>(opt_output_vec[0], opt_header, recorder_config);
+    recorder->SetMinFreeDiskMB(opt_min_free_mb);
     bool record_result = recorder->Start();
     if (record_result) {
-      while (!::apollo::cyber::IsShutdown()) {
+      while (!::apollo::cyber::IsShutdown() &&
+             !recorder->low_disk_triggered()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
       }
-      record_result = recorder->Stop();
+      const bool low_disk = recorder->low_disk_triggered();
+      record_result = recorder->Stop() && !low_disk;
     }
     return record_result ? 0 : -1;
   } else if (command == "split") {
@@ -554,8 +614,6 @@ int main(int argc, char** argv) {
       std::string default_output_file = opt_file_vec[0] + ".split";
       opt_output_vec.push_back(default_output_file);
     }
-    ::apollo::cyber::Init(argv[0]);
-    CyberClearGuard clear_guard;
     Spliter spliter(opt_file_vec[0], opt_output_vec[0], opt_white_channels,
                     opt_black_channels, opt_begin, opt_end);
     bool split_result = spliter.Proc();

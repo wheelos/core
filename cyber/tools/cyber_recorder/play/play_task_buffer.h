@@ -17,10 +17,14 @@
 #ifndef CYBER_TOOLS_CYBER_RECORDER_PLAYER_PLAY_TASK_BUFFER_H_
 #define CYBER_TOOLS_CYBER_RECORDER_PLAYER_PLAY_TASK_BUFFER_H_
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
-#include <map>
+#include <deque>
 #include <memory>
 #include <mutex>
+#include <queue>
+#include <vector>
 
 #include "cyber/tools/cyber_recorder/play/play_task.h"
 
@@ -31,22 +35,48 @@ namespace record {
 class PlayTaskBuffer {
  public:
   using TaskPtr = std::shared_ptr<PlayTask>;
-  // if all tasks are in order, we can use other container to replace this
-  using TaskMap = std::multimap<uint64_t, TaskPtr>;
 
   PlayTaskBuffer();
   virtual ~PlayTaskBuffer();
 
   size_t Size() const;
   bool Empty() const;
+  bool IsClosed() const;
 
   void Push(const TaskPtr& task);
   TaskPtr Front();
+  TaskPtr WaitForFront(std::chrono::milliseconds timeout);
+  bool WaitForSpace(size_t max_size, std::chrono::milliseconds timeout);
   void PopFront();
+  void Close();
+  void Reset();
 
  private:
-  TaskMap tasks_;
+  struct Entry {
+    uint64_t play_time_ns;
+    uint64_t seq;
+    TaskPtr task;
+  };
+  struct EntryGreater {
+    bool operator()(const Entry& lhs, const Entry& rhs) const {
+      if (lhs.play_time_ns != rhs.play_time_ns) {
+        return lhs.play_time_ns > rhs.play_time_ns;
+      }
+      return lhs.seq > rhs.seq;
+    }
+  };
+
+  void PromoteIfNeededLocked();
+
+  std::deque<Entry> ordered_tasks_;
+  std::priority_queue<Entry, std::vector<Entry>, EntryGreater> heap_tasks_;
+  bool using_heap_ = false;
+  bool closed_ = false;
+  uint64_t next_seq_ = 0;
+  uint64_t last_pushed_time_ns_ = 0;
   mutable std::mutex mutex_;
+  std::condition_variable not_empty_cv_;
+  std::condition_variable not_full_cv_;
 };
 
 }  // namespace record

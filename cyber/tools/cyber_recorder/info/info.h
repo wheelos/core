@@ -35,7 +35,7 @@ class Info {
  public:
   Info();
   ~Info();
-  bool Display(const std::string& file);
+  bool Display(const std::string& file, bool json_output = false);
 };
 
 }  // namespace record

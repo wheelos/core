@@ -171,6 +171,8 @@ class RecordWriter : public RecordBase {
 
  private:
   bool WriteMessage(const proto::SingleMessage& single_msg);
+  bool WriteMessageBytes(const std::string& channel_name, uint64_t time_nanosec,
+                         const char* payload, size_t payload_size);
   bool SplitOutfile();
   void OnNewChannel(const std::string& channel_name,
                     const std::string& message_type,
@@ -195,11 +197,8 @@ inline bool RecordWriter::WriteMessage(const std::string& channel_name,
                                        const std::string& message,
                                        const uint64_t time_nanosec,
                                        const std::string& proto_desc) {
-  proto::SingleMessage single_msg;
-  single_msg.set_channel_name(channel_name);
-  single_msg.set_content(message);
-  single_msg.set_time(time_nanosec);
-  return WriteMessage(single_msg);
+  return WriteMessageBytes(channel_name, time_nanosec, message.data(),
+                           message.size());
 }
 
 template <>
@@ -211,7 +210,8 @@ inline bool RecordWriter::WriteMessage(
     AERROR << "nullptr error, channel: " << channel_name;
     return false;
   }
-  return WriteMessage(channel_name, message->message, time_nanosec);
+  return WriteMessageBytes(channel_name, time_nanosec, message->message.data(),
+                           message->message.size());
 }
 
 template <typename MessageT>

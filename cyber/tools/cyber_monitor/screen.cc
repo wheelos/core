@@ -32,6 +32,8 @@
 
 namespace {
 constexpr double MinHalfFrameRatio = 12.5;
+constexpr int MinFramePeriodMs = 50;   // cap UI refresh at 20 FPS
+constexpr int MaxFramePeriodMs = 100;  // keep UI responsive at >=10 FPS
 }
 
 Screen* Screen::Instance(void) {
@@ -63,6 +65,7 @@ const char Screen::InteractiveCmdStr[] =
     "Commands for Topology message:\n"
     "   f | F -- show frame ratio for all channel messages\n"
     "   t | T -- show channel message type\n"
+    "   o | O -- toggle sort order (name / frame ratio)\n"
     "\n"
     "   Space -- Enable|Disable channel Message\n"
     "\n"
@@ -164,23 +167,12 @@ void Screen::MoveOffsetXY(int offsetX, int offsetY) const {
 }
 
 void Screen::HighlightLine(int line_no) {
-  if (IsInit() && line_no < Height()) {
-    SetCurrentColor(WHITE_BLACK);
-    for (int x = 0; x < Width(); ++x) {
-      chtype ch = mvinch(line_no + highlight_direction_, x);
-      ch &= A_CHARTEXT;
-      if (ch == ' ') {
-        mvaddch(line_no + highlight_direction_, x, ch);
-      }
+  if (IsInit() && line_no >= 0 && line_no < Height()) {
+    const int prev_line = line_no + highlight_direction_;
+    if (prev_line >= 0 && prev_line < Height()) {
+      mvchgat(prev_line, 0, -1, A_NORMAL, WHITE_BLACK, nullptr);
     }
-    ClearCurrentColor();
-
-    SetCurrentColor(BLACK_WHITE);
-    for (int x = 0; x < Width(); ++x) {
-      chtype ch = mvinch(line_no, x);
-      mvaddch(line_no, x, ch & A_CHARTEXT);
-    }
-    ClearCurrentColor();
+    mvchgat(line_no, 0, -1, A_NORMAL, BLACK_WHITE, nullptr);
   }
 }
 
@@ -233,6 +225,11 @@ void Screen::Run() {
     }
     int period = static_cast<int>(1000.0 / fr);
     period >>= 1;
+    if (period < MinFramePeriodMs) {
+      period = MinFramePeriodMs;
+    } else if (period > MaxFramePeriodMs) {
+      period = MaxFramePeriodMs;
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(period));
   } while (canRun_);
 }
@@ -319,6 +316,10 @@ void Screen::ShowInteractiveCmd(int) {
   const char* ptr = InteractiveCmdStr;
   while (*ptr != '\0') {
     const char* sub = std::strchr(ptr, '\n');
+    if (sub == nullptr) {
+      AddStr(0, y++, ptr);
+      break;
+    }
     std::string subStr(ptr, sub);
     AddStr(0, y++, subStr.c_str());
     ptr = sub + 1;

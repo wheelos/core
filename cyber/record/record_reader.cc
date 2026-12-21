@@ -16,6 +16,7 @@
 
 #include "cyber/record/record_reader.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace apollo {
@@ -41,17 +42,28 @@ RecordReader::RecordReader(const std::string& file) {
   if (file_reader_->ReadIndex()) {
     index_ = file_reader_->GetIndex();
     for (int i = 0; i < index_.indexes_size(); ++i) {
-      auto single_idx = index_.mutable_indexes(i);
-      if (single_idx->type() != SectionType::SECTION_CHANNEL) {
-        continue;
+      const auto& single_idx = index_.indexes(i);
+      if (single_idx.type() == SectionType::SECTION_CHANNEL) {
+        if (!single_idx.has_channel_cache()) {
+          AERROR << "Single channel index does not have channel_cache.";
+          continue;
+        }
+        const auto& channel_cache = single_idx.channel_cache();
+        channel_info_.insert(
+            std::make_pair(channel_cache.name(), channel_cache));
+      } else if (single_idx.type() == SectionType::SECTION_CHUNK_HEADER &&
+                 single_idx.has_chunk_header_cache()) {
+        const auto& ch = single_idx.chunk_header_cache();
+        chunk_index_.push_back(
+            {ch.begin_time(), ch.end_time(), single_idx.position()});
       }
-      if (!single_idx->has_channel_cache()) {
-        AERROR << "Single channel index does not have channel_cache.";
-        continue;
+    }
+    chunk_index_sorted_ = !chunk_index_.empty();
+    for (size_t i = 1; i < chunk_index_.size(); ++i) {
+      if (chunk_index_[i].begin_time < chunk_index_[i - 1].end_time) {
+        chunk_index_sorted_ = false;
+        break;
       }
-      auto channel_cache = single_idx->mutable_channel_cache();
-      channel_info_.insert(
-          std::make_pair(channel_cache->name(), *channel_cache));
     }
   }
   file_reader_->Reset();
@@ -60,8 +72,33 @@ RecordReader::RecordReader(const std::string& file) {
 void RecordReader::Reset() {
   file_reader_->Reset();
   reach_end_ = false;
+  needs_initial_seek_ = true;
+  used_index_seek_ = false;
   message_index_ = 0;
-  chunk_.reset(new ChunkBody());
+  chunk_->Clear();
+}
+
+bool RecordReader::TrySeekToChunk(uint64_t begin_time) {
+  if (!needs_initial_seek_) {
+    return true;
+  }
+  needs_initial_seek_ = false;
+  if (begin_time == 0 || !chunk_index_sorted_ || chunk_index_.empty()) {
+    return true;
+  }
+  auto it = std::lower_bound(
+      chunk_index_.begin(), chunk_index_.end(), begin_time,
+      [](const ChunkIndexEntry& entry, uint64_t ts) {
+        return entry.end_time < ts;
+      });
+  if (it == chunk_index_.end()) {
+    reach_end_ = true;
+    return false;
+  }
+  if (it != chunk_index_.begin() && file_reader_->SeekTo(it->position)) {
+    used_index_seek_ = true;
+  }
+  return true;
 }
 
 std::set<std::string> RecordReader::GetChannelList() const {
@@ -83,8 +120,8 @@ bool RecordReader::ReadMessage(RecordMessage* message, uint64_t begin_time,
   }
 
   while (message_index_ < chunk_->messages_size()) {
-    const auto& next_message = chunk_->messages(message_index_);
-    uint64_t time = next_message.time();
+    auto* next_message = chunk_->mutable_messages(message_index_);
+    uint64_t time = next_message->time();
     if (time > end_time) {
       return false;
     }
@@ -93,8 +130,8 @@ bool RecordReader::ReadMessage(RecordMessage* message, uint64_t begin_time,
       continue;
     }
 
-    message->channel_name = next_message.channel_name();
-    message->content = next_message.content();
+    message->channel_name = std::move(*next_message->mutable_channel_name());
+    message->content = std::move(*next_message->mutable_content());
     message->time = time;
     return true;
   }
@@ -110,6 +147,9 @@ bool RecordReader::ReadMessage(RecordMessage* message, uint64_t begin_time,
 }
 
 bool RecordReader::ReadNextChunk(uint64_t begin_time, uint64_t end_time) {
+  if (!TrySeekToChunk(begin_time)) {
+    return false;
+  }
   bool skip_next_chunk_body = false;
   while (!reach_end_) {
     Section section;
@@ -154,7 +194,7 @@ bool RecordReader::ReadNextChunk(uint64_t begin_time, uint64_t end_time) {
           break;
         }
 
-        chunk_.reset(new ChunkBody());
+        chunk_->Clear();
         if (!file_reader_->ReadSection<ChunkBody>(section.size, chunk_.get())) {
           AERROR << "Failed to read chunk body section.";
           return false;

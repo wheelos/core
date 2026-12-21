@@ -63,12 +63,12 @@ bool RecordViewer::Update(RecordMessage* message) {
     if (msg_buffer_.empty() && !FillBuffer()) {
       break;
     }
-    auto& msg = msg_buffer_.begin()->second;
-    if (channels_.empty() || channels_.count(msg->channel_name) == 1) {
-      *message = *msg;
+    BufferEntry entry = std::move(const_cast<BufferEntry&>(msg_buffer_.top()));
+    msg_buffer_.pop();
+    if (channels_.empty() || channels_.count(entry.msg.channel_name) == 1) {
+      *message = std::move(entry.msg);
       find = true;
     }
-    msg_buffer_.erase(msg_buffer_.begin());
   } while (!find);
 
   return find;
@@ -82,9 +82,13 @@ void RecordViewer::Init() {
   // Init the channel list
   for (auto& reader : readers_) {
     auto all_channel = reader->GetChannelList();
-    std::set_intersection(all_channel.begin(), all_channel.end(),
-                          channels_.begin(), channels_.end(),
-                          std::inserter(channel_list_, channel_list_.end()));
+    if (channels_.empty()) {
+      channel_list_.insert(all_channel.begin(), all_channel.end());
+    } else {
+      std::set_intersection(all_channel.begin(), all_channel.end(),
+                            channels_.begin(), channels_.end(),
+                            std::inserter(channel_list_, channel_list_.end()));
+    }
   }
   readers_finished_.resize(readers_.size(), false);
 
@@ -106,7 +110,10 @@ void RecordViewer::Reset() {
   }
   std::fill(readers_finished_.begin(), readers_finished_.end(), false);
   curr_begin_time_ = begin_time_;
-  msg_buffer_.clear();
+  next_seq_ = 0;
+  while (!msg_buffer_.empty()) {
+    msg_buffer_.pop();
+  }
 }
 
 void RecordViewer::UpdateTime() {
@@ -159,12 +166,13 @@ bool RecordViewer::FillBuffer() {
       }
       auto& reader = readers_[i];
       while (true) {
-        auto record_msg = std::make_shared<RecordMessage>();
-        if (!reader->ReadMessage(record_msg.get(), this_begin_time,
+        RecordMessage record_msg;
+        if (!reader->ReadMessage(&record_msg, this_begin_time,
                                  this_end_time)) {
           break;
         }
-        msg_buffer_.emplace(std::make_pair(record_msg->time, record_msg));
+        const uint64_t ts = record_msg.time;
+        msg_buffer_.push(BufferEntry{ts, next_seq_++, std::move(record_msg)});
       }
     }
 

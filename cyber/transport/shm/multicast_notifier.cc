@@ -155,6 +155,10 @@ bool MulticastNotifier::Init() {
     return false;
   }
 
+  int rcv_buf = 4 * 1024 * 1024;
+  (void)setsockopt(listen_fd_, SOL_SOCKET, SO_RCVBUF, &rcv_buf,
+                   sizeof(rcv_buf));
+
   if (bind(listen_fd_, (struct sockaddr*)&listen_addr_, sizeof(listen_addr_)) <
       0) {
     AERROR << "fail to bind addr, " << strerror(errno);

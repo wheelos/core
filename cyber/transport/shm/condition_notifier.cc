@@ -60,10 +60,10 @@ bool ConditionNotifier::Notify(const ReadableInfo& info) {
     return false;
   }
 
-  uint64_t seq = indicator_->next_seq.fetch_add(1);
+  uint64_t seq = indicator_->next_seq.fetch_add(1, std::memory_order_acq_rel);
   uint64_t idx = seq % kBufLength;
   indicator_->infos[idx] = info;
-  indicator_->seqs[idx] = seq;
+  __atomic_store_n(&indicator_->seqs[idx], seq, __ATOMIC_RELEASE);
 
   return true;
 }
@@ -81,15 +81,22 @@ bool ConditionNotifier::Listen(int timeout_ms, ReadableInfo* info) {
 
   int timeout_us = timeout_ms * 1000;
   while (!is_shutdown_.load()) {
-    uint64_t seq = indicator_->next_seq.load();
+    uint64_t seq = indicator_->next_seq.load(std::memory_order_acquire);
     if (seq != next_seq_) {
       auto idx = next_seq_ % kBufLength;
-      auto actual_seq = indicator_->seqs[idx];
+      auto actual_seq =
+          __atomic_load_n(&indicator_->seqs[idx], __ATOMIC_ACQUIRE);
       if (actual_seq >= next_seq_) {
-        next_seq_ = actual_seq;
-        *info = indicator_->infos[idx];
-        ++next_seq_;
-        return true;
+        ReadableInfo candidate = indicator_->infos[idx];
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (__atomic_load_n(&indicator_->seqs[idx], __ATOMIC_ACQUIRE) ==
+            actual_seq) {
+          next_seq_ = actual_seq + 1;
+          *info = candidate;
+          return true;
+        }
+        // Slot was overwritten mid-read; retry without skipping blindly.
+        continue;
       } else {
         ADEBUG << "seq[" << next_seq_ << "] is writing, can not read now.";
       }

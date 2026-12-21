@@ -66,6 +66,7 @@ py_test(
     data = [
         "//cyber:cyber_conf",
         "//cyber/tools/cyber_channel",
+        "//cyber/tools/cyber_diag",
         "//cyber/tools/cyber_launch",
         "//cyber/tools/cyber_monitor",
         "//cyber/tools/cyber_node",

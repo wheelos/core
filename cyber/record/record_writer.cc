@@ -122,23 +122,28 @@ bool RecordWriter::WriteChannel(const std::string& channel_name,
 }
 
 bool RecordWriter::WriteMessage(const SingleMessage& message) {
+  return WriteMessageBytes(message.channel_name(), message.time(),
+                           message.content().data(), message.content().size());
+}
+
+bool RecordWriter::WriteMessageBytes(const std::string& channel_name,
+                                     uint64_t time_nanosec, const char* payload,
+                                     size_t payload_size) {
   std::lock_guard<std::mutex> lg(mutex_);
-  OnNewMessage(message.channel_name());
-  if (!file_writer_->WriteMessage(message)) {
+  OnNewMessage(channel_name);
+  if (!file_writer_->WriteMessage(channel_name, time_nanosec, payload,
+                                  payload_size)) {
     AERROR << "Write message is failed.";
     return false;
   }
 
-  segment_raw_size_ += message.content().size();
-  if (segment_begin_time_ == 0) {
-    segment_begin_time_ = message.time();
-  }
-  if (segment_begin_time_ > message.time()) {
-    segment_begin_time_ = message.time();
+  segment_raw_size_ += payload_size;
+  if (segment_begin_time_ == 0 || segment_begin_time_ > time_nanosec) {
+    segment_begin_time_ = time_nanosec;
   }
 
   if ((header_.segment_interval() > 0 &&
-       message.time() - segment_begin_time_ > header_.segment_interval()) ||
+       time_nanosec - segment_begin_time_ > header_.segment_interval()) ||
       (header_.segment_raw_size() > 0 &&
        segment_raw_size_ > header_.segment_raw_size())) {
     file_writer_backup_.swap(file_writer_);

@@ -23,6 +23,8 @@
 #include <mutex>
 #include <string>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "cyber/tools/cyber_monitor/renderable_message.h"
 
@@ -65,7 +67,11 @@ class CyberTopologyMessage : public RenderableMessage {
       int index) const;
 
   enum class SecondColumnType { MessageType, MessageFrameRatio };
+  enum class SortMode { Name, FrameRatioDesc };
   SecondColumnType second_column_;
+  SortMode sort_mode_ = SortMode::Name;
+  std::vector<std::pair<std::string, GeneralChannelMessage*>>
+  BuildSortedChannelsLocked() const;
 
   int pid_;
   int col1_width_;

@@ -18,10 +18,14 @@
 #define CYBER_TOOLS_CYBER_RECORDER_PLAYER_PLAY_TASK_CONSUMER_H_
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <thread>
 
+#include "cyber/node/writer.h"
+#include "cyber/proto/clock.pb.h"
 #include "cyber/tools/cyber_recorder/play/play_task_buffer.h"
 
 namespace apollo {
@@ -32,21 +36,29 @@ class PlayTaskConsumer {
  public:
   using ThreadPtr = std::unique_ptr<std::thread>;
   using TaskBufferPtr = std::shared_ptr<PlayTaskBuffer>;
+  using ClockWriterPtr = std::shared_ptr<Writer<proto::Clock>>;
 
   explicit PlayTaskConsumer(const TaskBufferPtr& task_buffer,
                             double play_rate = 1.0);
   virtual ~PlayTaskConsumer();
 
+  void SetClockWriter(const ClockWriterPtr& clock_writer) {
+    clock_writer_ = clock_writer;
+  }
   void Start(uint64_t begin_time_ns);
   void Stop();
-  void Pause() { is_paused_.exchange(true); }
-  void PlayOnce() { is_playonce_.exchange(true); }
-  void Continue() { is_paused_.exchange(false); }
+  void Pause();
+  void PlayOnce();
+  void Continue();
 
-  uint64_t base_msg_play_time_ns() const { return base_msg_play_time_ns_; }
-  uint64_t base_msg_real_time_ns() const { return base_msg_real_time_ns_; }
+  uint64_t base_msg_play_time_ns() const {
+    return base_msg_play_time_ns_.load(std::memory_order_acquire);
+  }
+  uint64_t base_msg_real_time_ns() const {
+    return base_msg_real_time_ns_.load(std::memory_order_acquire);
+  }
   uint64_t last_played_msg_real_time_ns() const {
-    return last_played_msg_real_time_ns_;
+    return last_played_msg_real_time_ns_.load(std::memory_order_acquire);
   }
 
  private:
@@ -59,9 +71,13 @@ class PlayTaskConsumer {
   std::atomic<bool> is_paused_;
   std::atomic<bool> is_playonce_;
   uint64_t begin_time_ns_;
-  uint64_t base_msg_play_time_ns_;
-  uint64_t base_msg_real_time_ns_;
-  uint64_t last_played_msg_real_time_ns_;
+  std::atomic<uint64_t> base_msg_play_time_ns_;
+  std::atomic<uint64_t> base_msg_real_time_ns_;
+  std::atomic<uint64_t> last_played_msg_real_time_ns_;
+  std::mutex pause_mutex_;
+  std::condition_variable pause_cv_;
+  ClockWriterPtr clock_writer_;
+  uint64_t last_clock_ns_ = 0;
   static const uint64_t kPauseSleepNanoSec;
   static const uint64_t kWaitProduceSleepNanoSec;
   static const uint64_t MIN_SLEEP_DURATION_NS;

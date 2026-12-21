@@ -19,16 +19,14 @@
 namespace apollo {
 namespace cyber {
 namespace record {
-namespace {
-
-bool RuleMatches(const PolicyRule& rule, const std::string& topic) {
-  return TopicMatchesRule(rule.match_type, rule.match_expression, topic);
-}
-
-}  // namespace
 
 PolicyResolver::PolicyResolver(const PolicyResolverConfig& config)
-    : config_(config) {}
+    : config_(config) {
+  matchers_.reserve(config_.rules.size());
+  for (const auto& rule : config_.rules) {
+    matchers_.emplace_back(rule.match_type, rule.match_expression);
+  }
+}
 
 ResolvedPolicy PolicyResolver::Resolve(const std::string& topic) const {
   ResolvedPolicy resolved;
@@ -36,10 +34,11 @@ ResolvedPolicy PolicyResolver::Resolve(const std::string& topic) const {
   resolved.selected_rule = "default";
 
   bool has_selected_rule = false;
-  for (const auto& rule : config_.rules) {
-    if (!RuleMatches(rule, topic)) {
+  for (size_t i = 0; i < config_.rules.size(); ++i) {
+    if (!matchers_[i].Matches(topic)) {
       continue;
     }
+    const auto& rule = config_.rules[i];
     if (!has_selected_rule) {
       has_selected_rule = true;
       resolved.selected_rule = rule.name;

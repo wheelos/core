@@ -52,20 +52,19 @@ bool Recoverer::Proc() {
 
   // write channel sections
   if (reader_.ReadIndex()) {
-    proto::Index index = reader_.GetIndex();
+    const proto::Index& index = reader_.GetIndex();
     FOR_EACH(i, 0, index.indexes_size()) {
-      proto::SingleIndex* single_index = index.mutable_indexes(i);
-      if (single_index->type() != SectionType::SECTION_CHANNEL) {
+      const proto::SingleIndex& single_index = index.indexes(i);
+      if (single_index.type() != SectionType::SECTION_CHANNEL ||
+          !single_index.has_channel_cache()) {
         continue;
       }
-      ChannelCache* chan_cache = single_index->mutable_channel_cache();
-      if (std::find(channel_vec_.begin(), channel_vec_.end(),
-                    chan_cache->name()) == channel_vec_.end()) {
-        channel_vec_.push_back(chan_cache->name());
+      const ChannelCache& chan_cache = single_index.channel_cache();
+      if (channel_set_.insert(chan_cache.name()).second) {
         Channel chan;
-        chan.set_name(chan_cache->name());
-        chan.set_message_type(chan_cache->message_type());
-        chan.set_proto_desc(chan_cache->proto_desc());
+        chan.set_name(chan_cache.name());
+        chan.set_message_type(chan_cache.message_type());
+        chan.set_proto_desc(chan_cache.proto_desc());
         writer_.WriteChannel(chan);
       }
     }
@@ -73,11 +72,12 @@ bool Recoverer::Proc() {
 
   // read through record file
   reader_.Reset();
-  while (!reader_.EndOfFile()) {
+  bool stop_recovery = false;
+  while (!reader_.EndOfFile() && !stop_recovery) {
     Section section;
     if (!reader_.ReadSection(&section)) {
-      AINFO << "read section failed, try next.";
-      continue;
+      AINFO << "reached unreadable section or EOF, stopping recovery.";
+      break;
     }
     if (section.type == SectionType::SECTION_INDEX) {
       break;
@@ -86,12 +86,11 @@ bool Recoverer::Proc() {
       case SectionType::SECTION_CHANNEL: {
         Channel chan;
         if (!reader_.ReadSection<Channel>(section.size, &chan)) {
-          AINFO << "one channel section broken, skip it.";
+          AINFO << "one channel section broken, stopping recovery.";
+          stop_recovery = true;
           break;
         }
-        if (std::find(channel_vec_.begin(), channel_vec_.end(), chan.name()) ==
-            channel_vec_.end()) {
-          channel_vec_.push_back(chan.name());
+        if (channel_set_.insert(chan.name()).second) {
           writer_.WriteChannel(chan);
         }
         break;
@@ -99,19 +98,23 @@ bool Recoverer::Proc() {
       case SectionType::SECTION_CHUNK_HEADER: {
         ChunkHeader chdr;
         if (!reader_.ReadSection<ChunkHeader>(section.size, &chdr)) {
-          AINFO << "one chunk header section broken, skip it.";
+          AINFO << "one chunk header section broken, stopping recovery.";
+          stop_recovery = true;
         }
         break;
       }
       case SectionType::SECTION_CHUNK_BODY: {
         ChunkBody cbd;
         if (!reader_.ReadSection<ChunkBody>(section.size, &cbd)) {
-          AINFO << "one chunk body section broken, skip it";
+          AINFO << "one chunk body section broken, stopping recovery.";
+          stop_recovery = true;
           break;
         }
         for (int idx = 0; idx < cbd.messages_size(); ++idx) {
           if (!writer_.WriteMessage(cbd.messages(idx))) {
             AERROR << "add new message failed.";
+            writer_.Close();
+            reader_.Close();
             return false;
           }
         }
@@ -120,10 +123,14 @@ bool Recoverer::Proc() {
       default: {
         AERROR << "this section should not be here, section type: "
                << section.type;
+        writer_.Close();
+        reader_.Close();
         return false;
       }
     }  // end for switch
   }    // end for while
+  writer_.Close();
+  reader_.Close();
   AINFO << "recover record file done.";
   return true;
 }  // end for Proc()
