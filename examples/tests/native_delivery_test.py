@@ -12,8 +12,24 @@ runfiles = Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"]
 
 
 class NativeDeliveryTest(unittest.TestCase):
+    def _assert_deb_matches_host_architecture(self, deb):
+        host_arch = subprocess.run(
+            ["dpkg", "--print-architecture"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        deb_arch = subprocess.run(
+            ["dpkg-deb", "-f", str(deb), "Architecture"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        self.assertEqual(deb_arch, host_arch, str(deb))
+
     def test_archive_and_debian_installation(self):
         archive, deb = (runfiles / arg for arg in sys.argv[1:3])
+        self._assert_deb_matches_host_architecture(deb)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             archive_root = root / "archive"
@@ -45,6 +61,7 @@ class NativeDeliveryTest(unittest.TestCase):
 
     def test_core_debian_installation(self):
         deb = runfiles / sys.argv[3]
+        self._assert_deb_matches_host_architecture(deb)
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(["dpkg-deb", "-x", str(deb), directory], check=True)
             runtime = Path(directory) / "opt/wheelos/core"

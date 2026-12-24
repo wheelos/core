@@ -64,17 +64,56 @@ def find_orphan_test_files(root, registered_srcs):
 
 def check(root):
     tests, suites, manual, registered_srcs = inventory(root)
-    classified = set()
+    layers = ("unit", "integration", "performance_regression", "hardware")
+    layer_members = {}
 
-    def expand(label):
+    def expand(label, target_list):
         if label in suites:
             for member in suites[label]:
-                expand(member)
+                expand(member, target_list)
         else:
-            classified.add(label)
+            target_list.append(label)
 
-    for layer in ("unit", "integration", "performance_regression", "hardware"):
-        expand("//tests:" + layer)
+    for layer in layers:
+        expanded = []
+        expand("//tests:" + layer, expanded)
+        seen = set()
+        duplicates = []
+        for label in expanded:
+            if label in seen and label not in duplicates:
+                duplicates.append(label)
+            seen.add(label)
+        if duplicates:
+            raise ValueError(
+                f"Duplicate tests within //tests:{layer}: {sorted(duplicates)}"
+            )
+        layer_members[layer] = seen
+
+    overlaps = []
+    for idx, left in enumerate(layers):
+        for right in layers[idx + 1 :]:
+            shared = sorted(layer_members[left] & layer_members[right])
+            if shared:
+                overlaps.append(f"{left}&{right}={shared}")
+    if overlaps:
+        raise ValueError(
+            f"Overlapping tests across layers: {'; '.join(overlaps)}"
+        )
+
+    manual_in_cpu = sorted(
+        (
+            layer_members["unit"]
+            | layer_members["integration"]
+            | layer_members["performance_regression"]
+        )
+        & manual
+    )
+    if manual_in_cpu:
+        raise ValueError(
+            f"Manual tests listed in non-hardware layers: {manual_in_cpu}"
+        )
+
+    classified = set().union(*layer_members.values())
     missing = tests - classified - manual
     stale = classified - tests
     if missing or stale:
@@ -84,7 +123,11 @@ def check(root):
     orphans = find_orphan_test_files(root, registered_srcs)
     if orphans:
         raise ValueError(f"Orphan test files not registered in BUILD: {orphans}")
-    print(f"Classified {len(tests)} tests; fixture-only manual tests: {sorted(manual)}")
+    counts = ", ".join(f"{layer}={len(layer_members[layer])}" for layer in layers)
+    print(
+        f"Classified {len(tests)} tests ({counts}); "
+        f"fixture-only manual tests: {sorted(manual)}"
+    )
 
 
 if __name__ == "__main__":

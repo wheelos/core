@@ -1,5 +1,6 @@
 # Skills
 
+- [TDD](tdd/SKILL.md)
 - [Testing](testing/SKILL.md)
 - [Review](review/SKILL.md)
 - [Release](release/SKILL.md)

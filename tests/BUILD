@@ -144,6 +144,8 @@ test_suite(
         "//tests/perf_test:runtime_metrics_hot_path_benchmark_test",
         "//tests/perf_test:runtime_metrics_pubsub_benchmark_test",
         "//tests/perf_test:runtime_metrics_snapshot_benchmark_test",
+        "//tests/perf_test:scheduler_wakeup_jitter_test",
+        "//tests/perf_test:transport_zero_copy_regression_test",
     ],
 )
 

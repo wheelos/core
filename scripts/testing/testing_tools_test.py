@@ -523,6 +523,49 @@ class LayerInventoryTest(unittest.TestCase):
             )
             check_test_layers.check(root)
 
+    def test_duplicate_test_within_same_layer_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            (root / "tests/BUILD").write_text(
+                'cc_test(name="dup")\n'
+                'test_suite(name="sub", tests=[":dup"])\n'
+                'test_suite(name="unit", tests=[":dup", ":sub"])\n'
+                'test_suite(name="integration", tests=[])\n'
+                'test_suite(name="performance_regression", tests=[])\n'
+                'test_suite(name="hardware", tests=[])\n'
+            )
+            with self.assertRaisesRegex(ValueError, "Duplicate.*dup"):
+                check_test_layers.check(root)
+
+    def test_test_classified_in_multiple_layers_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            (root / "tests/BUILD").write_text(
+                'cc_test(name="shared")\n'
+                'test_suite(name="unit", tests=[":shared"])\n'
+                'test_suite(name="integration", tests=[":shared"])\n'
+                'test_suite(name="performance_regression", tests=[])\n'
+                'test_suite(name="hardware", tests=[])\n'
+            )
+            with self.assertRaisesRegex(ValueError, "Overlapping.*shared"):
+                check_test_layers.check(root)
+
+    def test_manual_test_in_non_hardware_layer_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            (root / "tests/BUILD").write_text(
+                'cc_test(name="fixture", tags=["manual"])\n'
+                'test_suite(name="unit", tests=[":fixture"])\n'
+                'test_suite(name="integration", tests=[])\n'
+                'test_suite(name="performance_regression", tests=[])\n'
+                'test_suite(name="hardware", tests=[])\n'
+            )
+            with self.assertRaisesRegex(ValueError, "Manual.*fixture"):
+                check_test_layers.check(root)
+
 
 class QualificationTest(unittest.TestCase):
     def setUp(self):

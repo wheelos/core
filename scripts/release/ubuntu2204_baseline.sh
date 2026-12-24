@@ -27,6 +27,7 @@ REPO_ROOT=$(git rev-parse --show-toplevel)
 cd "$REPO_ROOT"
 
 python3 scripts/release/check_release_version.py --release
+python3 scripts/testing/check_test_layers.py
 bash scripts/release/check_bzlmod_lockfile.sh --check
 
 bazel build --config=ci --distdir="$DISTDIR" //cyber //:core_deb

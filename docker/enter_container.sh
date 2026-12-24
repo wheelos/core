@@ -18,13 +18,17 @@ case "${CORE_USE_GPU:-false}" in
   false|0) variant=cpu ;;
   *) echo "CORE_USE_GPU must be true, false, 1 or 0." >&2; exit 2 ;;
 esac
-if [[ "$(uname -m)" != "x86_64" ]]; then
-  echo "Only x86_64 Ubuntu 22.04 Core development images are supported." >&2
-  exit 1
-fi
+case "$(uname -m)" in
+  x86_64) arch="x86_64" ;;
+  aarch64|arm64) arch="aarch64" ;;
+  *)
+    echo "Only x86_64 and aarch64 Ubuntu 22.04 Core development images are supported." >&2
+    exit 1
+    ;;
+esac
 
 image_repo="${CORE_IMAGE_REPO:-registry.cn-hangzhou.aliyuncs.com/wheelos/core}"
-CORE_IMAGE="${CORE_IMAGE:-${image_repo}:${mode}-x86_64-22.04-${variant}}"
+CORE_IMAGE="${CORE_IMAGE:-${image_repo}:${mode}-${arch}-22.04-${variant}}"
 CORE_CACHE_DIR="${CORE_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/wheelos-core}"
 if [[ "${CORE_CACHE_DIR}" != /* ]]; then
   echo "CORE_CACHE_DIR must be an absolute path." >&2

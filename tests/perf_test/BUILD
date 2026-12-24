@@ -221,3 +221,32 @@ py_test(
         "local",
     ],
 )
+
+py_test(
+    name = "transport_zero_copy_regression_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["transport_zero_copy_regression_test.py"],
+    data = [
+        ":benchmark_pub",
+        ":benchmark_roudi",
+        ":benchmark_sub",
+        ":cyber_rt_benchmark_suite",
+        "//cyber:cyber_conf",
+    ],
+    tags = [
+        "exclusive",
+        "local",
+    ],
+)
+
+cc_test(
+    name = "scheduler_wakeup_jitter_test",
+    size = "small",
+    srcs = ["scheduler_wakeup_jitter_test.cc"],
+    data = ["//cyber:cyber_conf"],
+    deps = [
+        "//cyber:cyber_core",
+        "@com_google_googletest//:gtest",
+    ],
+)

@@ -31,6 +31,36 @@ namespace croutine {
 thread_local CRoutine *CRoutine::current_routine_ = nullptr;
 thread_local char *CRoutine::main_stack_ = nullptr;
 
+#if defined(__GNUC__) || defined(__clang__)
+#define CYBER_CROUTINE_NOINLINE __attribute__((noinline))
+#define CYBER_CROUTINE_COMPILER_BARRIER() asm volatile("" ::: "memory")
+#else
+#define CYBER_CROUTINE_NOINLINE
+#define CYBER_CROUTINE_COMPILER_BARRIER()
+#endif
+
+// Keep TLS accessors and Yield out-of-line so -O3/LTO cannot hoist thread
+// pointers (e.g., tpidr_el0 on aarch64) across cross-thread coroutine yields.
+CYBER_CROUTINE_NOINLINE CRoutine *CRoutine::GetCurrentRoutine() {
+  CYBER_CROUTINE_COMPILER_BARRIER();
+  return current_routine_;
+}
+
+CYBER_CROUTINE_NOINLINE char **CRoutine::GetMainStack() {
+  CYBER_CROUTINE_COMPILER_BARRIER();
+  return &main_stack_;
+}
+
+CYBER_CROUTINE_NOINLINE void CRoutine::Yield(const RoutineState &state) {
+  auto *routine = GetCurrentRoutine();
+  routine->set_state(state);
+  SwapContext(routine->GetStack(), GetMainStack());
+}
+
+CYBER_CROUTINE_NOINLINE void CRoutine::Yield() {
+  SwapContext(GetCurrentRoutine()->GetStack(), GetMainStack());
+}
+
 namespace {
 std::shared_ptr<base::CCObjectPool<RoutineContext>> context_pool = nullptr;
 std::once_flag pool_init_flag;
@@ -62,31 +92,32 @@ CRoutine::CRoutine(const std::function<void()> &func) : func_(func) {
   }
 
   MakeContext(CRoutineEntry, this, context_.get());
-  state_ = RoutineState::READY;
+  state_.store(RoutineState::READY, std::memory_order_release);
   updated_.test_and_set(std::memory_order_release);
 }
 
 CRoutine::~CRoutine() { context_ = nullptr; }
 
 RoutineState CRoutine::Resume() {
-  if (cyber_unlikely(force_stop_)) {
-    state_ = RoutineState::FINISHED;
-    return state_;
+  if (cyber_unlikely(force_stop_.load(std::memory_order_acquire))) {
+    state_.store(RoutineState::FINISHED, std::memory_order_release);
+    return RoutineState::FINISHED;
   }
 
-  if (cyber_unlikely(state_ != RoutineState::READY)) {
+  const RoutineState current = state_.load(std::memory_order_acquire);
+  if (cyber_unlikely(current != RoutineState::READY)) {
     AERROR << "Invalid Routine State!";
-    return state_;
+    return current;
   }
 
   RecordSchedulingResume();
   current_routine_ = this;
   SwapContext(GetMainStack(), GetStack());
   current_routine_ = nullptr;
-  return state_;
+  return state_.load(std::memory_order_acquire);
 }
 
-void CRoutine::Stop() { force_stop_ = true; }
+void CRoutine::Stop() { force_stop_.store(true, std::memory_order_release); }
 
 void CRoutine::set_scheduling_metric(
     std::shared_ptr<metrics::Endpoint> metric) {

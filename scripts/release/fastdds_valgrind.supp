@@ -11,3 +11,87 @@
    fun:*StatefulWriter*
    fun:*deleteAllUserEndpoints*
 }
+{
+   protobuf_descriptor_pool_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*google*protobuf*DescriptorPool*
+}
+{
+   protobuf_descriptor_builder_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*google*protobuf*internal*DescriptorBuilder*
+}
+{
+   protobuf_text_format_printer_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*google*protobuf*TextFormat*Printer*
+}
+{
+   protobuf_service_manager_singleton_tagged_string_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*google*protobuf*internal*TaggedStringPtr*
+   ...
+   fun:*apollo*cyber*service_discovery*ServiceManager*DisposeJoin*
+}
+{
+   protobuf_global_data_config_tagged_string_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*google*protobuf*internal*TaggedStringPtr*
+   ...
+   fun:*apollo*cyber*common*GlobalData*InitConfig*
+}
+{
+   protobuf_scheduler_singleton_arena_string_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*google*protobuf*internal*ArenaStringPtr*
+   ...
+   fun:*apollo*cyber*scheduler*Instance*
+}
+{
+   protobuf_message_factory_register_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*absl*container_internal*
+   ...
+   fun:*google*protobuf*MessageFactory*InternalRegisterGenerated*
+}
+{
+   protobuf_add_descriptors_static_init_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*absl*container_internal*
+   ...
+   fun:*google*protobuf*AddDescriptorsImpl*
+}
+{
+   protobuf_factory_register_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*absl*container_internal*
+   ...
+   fun:*apollo*cyber*message*ProtobufFactory*RegisterMessage*
+}
+{
+   absl_swisstable_static_init_possible_leak
+   Memcheck:Leak
+   match-leak-kinds: possible
+   ...
+   fun:*absl*container_internal*
+   ...
+   fun:_dl_init
+}

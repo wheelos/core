@@ -30,6 +30,7 @@
 
 ## Skills
 
+- TDD: `.agents/skills/tdd/SKILL.md`
 - Testing: `.agents/skills/testing/SKILL.md`
 - Review: `.agents/skills/review/SKILL.md`
 - Release: `.agents/skills/release/SKILL.md`

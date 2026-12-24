@@ -44,7 +44,10 @@ pkg_tar(
 
 pkg_deb(
     name = "core_deb",
-    architecture = "amd64",
+    architecture = select({
+        "@platforms//cpu:aarch64": "arm64",
+        "@platforms//cpu:x86_64": "amd64",
+    }),
     data = ":core_deb_opt",
     depends = [
         "libatomic1",

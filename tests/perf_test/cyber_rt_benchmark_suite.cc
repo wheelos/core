@@ -1156,11 +1156,11 @@ uint32_t MaxConcurrentSubscribers(const BenchmarkOptions& options) {
 }
 
 uint32_t BenchmarkRouDiInFlightMargin(const BenchmarkOptions& options) {
-  const uint32_t base = std::max<uint32_t>(
-      8, MaxConcurrentPublishers(options) + MaxConcurrentSubscribers(options) +
-             2);
-  // Unthrottled flood saturates a 9-chunk pool (24k+ msg/s @ 1 MiB); give it
-  // extra headroom while keeping the default margin unchanged for lifecycle tests.
+  const uint32_t base =
+      std::max<uint32_t>(32, MaxConcurrentPublishers(options) +
+                                 MaxConcurrentSubscribers(options) + 2);
+  // Unthrottled flood saturates smaller pools (24k+ msg/s @ 1 MiB); give it
+  // extra headroom while keeping enough margin for 1 kHz co-scheduled workers.
   return options.run_flood_mode_comparison ? std::max<uint32_t>(64, base)
                                            : base;
 }
@@ -2134,6 +2134,8 @@ class BenchmarkSuiteRunner {
         fallback_transmit_attempts;
     result.throughput.fallback_transmit_successes =
         fallback_transmit_successes;
+    result.throughput.zero_copy_borrowed_messages = borrowed_messages;
+    result.throughput.zero_copy_copy_count = copy_count;
     result.endpoints_ready = pub_status_ok && sub_status_ok;
     result.warmup_confirmed = published && received;
     result.measured_delivery_confirmed =

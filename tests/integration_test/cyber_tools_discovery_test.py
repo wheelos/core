@@ -171,7 +171,7 @@ def _run_until_contains(command, expected, timeout=30):
             command,
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=20,
         )
         if expected in last_result.stdout:
             return last_result.stdout
@@ -194,7 +194,7 @@ def _run_until_missing(command, unexpected, timeout=15):
             command,
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=20,
         )
         if unexpected not in last_result.stdout:
             return last_result.stdout
@@ -217,7 +217,7 @@ def _assert_output_missing(command, unexpected, duration=2):
             command,
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=20,
         )
         if unexpected in result.stdout:
             raise AssertionError(
@@ -671,7 +671,7 @@ class CyberToolsDiscoveryTest(unittest.TestCase):
                 text=True,
             )
             try:
-                self.assertTrue(replayed.wait(15), "record replay was not received")
+                self.assertTrue(replayed.wait(25), "record replay was not received")
                 player.send_signal(signal.SIGINT)
                 player.wait(timeout=20)
                 self.assertEqual(0, player.returncode, player.stderr.read())

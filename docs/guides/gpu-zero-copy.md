@@ -27,17 +27,25 @@ see [Zero-Copy and Sensor Data](zero-copy-and-sensor-data.md).
 
 ## Build the examples
 
-From the repository root, use `--config=cuda` for x86 with CUDA IPC. It enables
-the repository's `rules_cuda` toolchain and expects the CUDA toolkit at
-`/usr/local/cuda` (the path configured in `MODULE.bazel`):
+From the repository root, use `--config=cuda` for both x86_64 discrete GPUs
+(CUDA IPC) and Jetson Orin running JetPack / L4T (automatically selects the
+`ORIN_UMA` POSIX SHM + `cudaHostRegister` path when
+`cudaDeviceProp::integrated == 1`). It enables the repository's `rules_cuda`
+toolchain and expects the CUDA toolkit at `/usr/local/cuda` (the path
+configured in `MODULE.bazel`):
 
 ```bash
 bazel build --config=cuda //examples/gpu:gpu_runtime
 ```
 
-On a target configured for NvSci, use `--config=orin` instead; the target
-NvSci SDK libraries must be installed. CUDA-only GPU targets are marked
-incompatible in the default CPU build, so commands such as `bazel build
+`--config=orin` (`--define=use_nvsci=true`) is reserved for NVIDIA DRIVE OS
+targets and depends on the proprietary DRIVE OS NvSci SDK headers and libraries
+(`nvscibuf.h`, `nvscisync.h`, `libnvscibuf.so`, `libnvscisync.so`), which are
+not included in standard JetPack / L4T releases. In addition, the
+`CYBER_USE_NVSCI` hooks in `cyber/transport/nvsci/orin_nvsci_backend.cc` are
+currently placeholders until linked against a target DRIVE OS NvSci SDK. On
+Jetson Orin with JetPack, always use `--config=cuda`. CUDA-only GPU targets are
+marked incompatible in the default CPU build, so commands such as `bazel build
 //cyber/...` do not try to compile CUDA examples or tests.
 
 Build and source the GPU product:

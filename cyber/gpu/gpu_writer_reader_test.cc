@@ -216,7 +216,9 @@ TEST_F(GpuWriterReaderTest, AbandonedLoanWaitsForProducerStreamBeforeReuse) {
   ASSERT_NE(writer, nullptr);
   auto session = GpuChannelManager::Instance()->GetSession(channel);
   ASSERT_NE(session, nullptr);
-  ASSERT_EQ(session->pool()->GetBackend(), GpuBufferBackend::CUDA_IPC);
+  const auto backend = session->pool()->GetBackend();
+  ASSERT_TRUE(backend == GpuBufferBackend::CUDA_IPC ||
+              backend == GpuBufferBackend::ORIN_UMA);
 
   auto loan = writer->Loan();
   ASSERT_TRUE(loan.has_value());
@@ -251,6 +253,36 @@ TEST_F(GpuWriterReaderTest, AbandonedLoanWaitsForProducerStreamBeforeReuse) {
   ASSERT_EQ(cudaMemsetAsync(loan->device_ptr(), 0x7b, options.slot_size,
                             writer_stream_),
             cudaSuccess);
+
+  if (backend == GpuBufferBackend::ORIN_UMA) {
+    // ORIN_UMA uses host-synchronized fences, so abandoning the loan waits for
+    // the producer stream before making the slot reusable.
+    std::thread releaser([&]() {
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      while (!entered.load() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      release.store(true);
+    });
+    loan.reset();
+    const bool entered_before_reset_returned = entered.load();
+    const bool released_before_reset_returned = release.load();
+    const cudaError_t stream_status_after_reset =
+        cudaStreamQuery(writer_stream_);
+    releaser.join();
+    EXPECT_TRUE(entered_before_reset_returned);
+    EXPECT_TRUE(released_before_reset_returned);
+    EXPECT_EQ(stream_status_after_reset, cudaSuccess);
+    EXPECT_EQ(session->pool()->GetSlotState(0), SlotState::FREE);
+    EXPECT_FALSE(session->pool()->GetLastPostFences(0).empty());
+    const int reused = session->AcquireSlot();
+    ASSERT_EQ(reused, 0);
+    ASSERT_TRUE(session->pool()->ReleaseSlot(reused, NvSciSyncFence{}));
+    return;
+  }
+
   loan.reset();
 
   EXPECT_EQ(session->pool()->GetSlotState(0), SlotState::FREE);

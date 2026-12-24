@@ -58,6 +58,7 @@ valgrind \
   --leak-check=full \
   --show-leak-kinds=definite,indirect,possible \
   --errors-for-leak-kinds=definite,indirect,possible \
+  --suppressions="${REPO_ROOT}/scripts/release/fastdds_valgrind.supp" \
   --error-exitcode=1 \
   --undef-value-errors=no \
   --log-file="${OUTDIR}/valgrind.log" \

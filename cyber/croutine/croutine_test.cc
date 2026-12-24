@@ -16,6 +16,8 @@
 #include "cyber/croutine/croutine.h"
 
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -108,6 +110,55 @@ TEST(Croutine, ConcurrentNotificationsProduceOneWaitSample) {
   routine.RecordSchedulingResume();
   EXPECT_EQ(endpoint->Snapshot().scheduling_count, 1);
   registry.Configure(metrics::Mode::Off);
+}
+
+TEST(Croutine, MigratingAcrossThreadsRefreshesThreadLocalState) {
+  apollo::cyber::Init("croutine_test");
+  int iterations = 0;
+  CRoutine* observed_routine = nullptr;
+  std::shared_ptr<CRoutine> cr = std::make_shared<CRoutine>([&]() {
+    for (;;) {
+      observed_routine = CRoutine::GetCurrentRoutine();
+      observed_routine->set_state(RoutineState::DATA_WAIT);
+      ++iterations;
+      CRoutine::Yield();
+    }
+  });
+
+  // Keep two OS threads alive concurrently so they have distinct TLS blocks
+  // (tpidr_el0 on aarch64) while taking turns resuming the same coroutine.
+  constexpr int kRounds = 16;
+  std::mutex mu;
+  std::condition_variable cv;
+  int step = 0;
+  bool failed = false;
+  auto worker_fn = [&](int id) {
+    for (int round = id; round < kRounds; round += 2) {
+      std::unique_lock<std::mutex> lock(mu);
+      cv.wait(lock, [&]() { return step == round || failed; });
+      if (failed) {
+        return;
+      }
+      observed_routine = nullptr;
+      cr->set_state(RoutineState::READY);
+      const RoutineState state = cr->Resume();
+      if (observed_routine != cr.get() || state != RoutineState::DATA_WAIT) {
+        failed = true;
+      }
+      ++step;
+      cv.notify_all();
+    }
+  };
+
+  std::thread t0(worker_fn, 0);
+  std::thread t1(worker_fn, 1);
+  t0.join();
+  t1.join();
+
+  EXPECT_FALSE(failed);
+  EXPECT_EQ(iterations, kRounds);
+  cr->Stop();
+  EXPECT_EQ(cr->Resume(), RoutineState::FINISHED);
 }
 
 }  // namespace croutine

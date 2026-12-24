@@ -174,6 +174,7 @@ cc_test(
     srcs = ["nvsci_sync_engine_test.cc"],
     target_compatible_with = requires_cuda(),
     deps = [
+        ":nvsci_buf_pool",
         ":nvsci_sync_engine",
         "@com_google_googletest//:gtest",
         "@cuda//:cuda_runtime",

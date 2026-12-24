@@ -40,6 +40,18 @@ class ReleaseScriptsTest(unittest.TestCase):
             Path(__file__).resolve().with_name("check_release_version.py"),
             checker,
         )
+        layer_checker = (
+            self.repo / "scripts" / "testing" / "check_test_layers.py"
+        )
+        layer_checker.parent.mkdir(parents=True)
+        layer_checker.write_text(
+            'import os\n'
+            'log = os.environ.get("CALL_LOG")\n'
+            'if log:\n'
+            '    with open(log, "a", encoding="utf-8") as fh:\n'
+            '        fh.write("check_test_layers\\n")\n',
+            encoding="utf-8",
+        )
         self._write_executable(
             "git",
             """#!/bin/bash
@@ -1242,6 +1254,7 @@ exit 0
         )
         self.assertEqual(0, result.returncode, result.stderr)
         calls = self.call_log.read_text(encoding="utf-8")
+        self.assertIn("check_test_layers", calls)
         for target in (
             "//tests:unit",
             "//tests:integration",

@@ -132,9 +132,14 @@ bazel test --config=cuda --cache_test_results=no \
 ```
 
 `CYBER_GPU_FORCE_UMA_SHM` is a validation switch for exercising the Orin
-memory path on a non-integrated CUDA GPU. Orin selects the path automatically.
-The default build is CPU-only; use `--config=cuda` for x86 CUDA IPC and
-`--config=orin` when building against a target NvSci SDK.
+memory path on a non-integrated CUDA GPU. Jetson Orin selects the `ORIN_UMA`
+path automatically under `--config=cuda`. The default build is CPU-only; use
+`--config=cuda` for both x86_64 CUDA IPC and JetPack / L4T Jetson Orin.
+`--config=orin` (`--define=use_nvsci=true`) requires the proprietary NVIDIA
+DRIVE OS NvSci SDK (`nvscibuf.h`, `nvscisync.h`, `libnvscibuf.so`,
+`libnvscisync.so`), which is not shipped with JetPack / L4T; its backend hooks
+in `cyber/transport/nvsci/orin_nvsci_backend.cc` are placeholders until linked
+against a target DRIVE OS NvSci SDK.
 
 ### Common API and ownership rules
 

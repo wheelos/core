@@ -2,6 +2,7 @@
 """Regression tests for the Core development-container launcher."""
 
 import os
+import platform
 import subprocess
 import tempfile
 import unittest
@@ -139,8 +140,45 @@ class LauncherTest(unittest.TestCase):
             CORE_MODE="test", CORE_IMAGE="", CORE_IMAGE_REPO="candidate"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("docker pull candidate:test-x86_64-22.04-cpu", result.stdout)
+        expected_arch = (
+            "aarch64" if platform.machine() in ("aarch64", "arm64") else platform.machine()
+        )
+        self.assertIn(
+            f"docker pull candidate:test-{expected_arch}-22.04-cpu", result.stdout
+        )
         self.assertIn("-test-cpu", calls)
+
+    def test_architecture_selection_supports_x86_64_aarch64_and_rejects_others(self):
+        fake_uname = self.bin / "uname"
+        fake_uname.write_text('#!/usr/bin/env bash\necho "${FAKE_UNAME_M}"\n')
+        fake_uname.chmod(0o755)
+
+        for machine, expected_arch in (
+            ("x86_64", "x86_64"),
+            ("aarch64", "aarch64"),
+            ("arm64", "aarch64"),
+        ):
+            with self.subTest(machine=machine):
+                result, _ = self.run_launcher(
+                    CORE_IMAGE="",
+                    CORE_IMAGE_REPO="candidate",
+                    FAKE_UNAME_M=machine,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(
+                    f"docker pull candidate:dev-{expected_arch}-22.04-cpu",
+                    result.stdout,
+                )
+
+        self.log.unlink(missing_ok=True)
+        result, calls = self.run_launcher(
+            CORE_IMAGE="",
+            CORE_IMAGE_REPO="candidate",
+            FAKE_UNAME_M="armv7l",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("x86_64 and aarch64", result.stderr)
+        self.assertNotIn(" up ", calls)
 
     def test_gpu_unavailable_does_not_fall_back_to_cpu(self):
         result, calls = self.run_launcher(CORE_USE_GPU="true", FAKE_NO_GPU="1")

@@ -60,12 +60,11 @@ Read this when changing runtime, transport, message, example, or test code.
 - **Keep directory boundaries clean & guard against orphans**: organize `examples/` by concern (`proto/`, `cpp/`, `components/`, `zero_copy/`, `record_play/`, `gpu/`, `pycyber/`, `tests/`); avoid duplicate launch/product definitions or duplicate `BUILD` targets; keep `examples/record_play/` focused on record playback/conversion examples and tools; run `python3 scripts/testing/check_test_layers.py` to block unclassified targets and orphan `*_test.{cc,py}` files.
 - **Handle Bazel runfiles symlinks explicitly**: when running against a `//:core` runfiles projection inside `linux-sandbox`, materialize config/runtime files while keeping `bin/python_examples` symlinks intact so `ResourceManager`, `mainboard`, and hermetic Python venvs all resolve cleanly.
 
-### TDD Workflow for Middleware Defects & Performance
+### TDD Workflow
 
-1. **Write a minimal failing probe first**: encode the suspected functional bug, race, backpressure limit, or latency bottleneck as a fast (`< 5s`), isolated test in `tests/integration_test/`.
-2. **Record the baseline symptom**: capture exact failure messages, memory/pool logs, and per-test timings before changing runtime code.
-3. **Fix the root cause minimally**: address the underlying contract/lifecycle/sync bug without adding compatibility shims or loosening assertions.
-4. **Re-run and compare**: verify the probe passes cleanly, compare before/after durations and resource usage, run `python3 scripts/testing/check_test_layers.py`, and iterate until all principles are satisfied.
+Follow `.agents/skills/tdd/SKILL.md` (`Red -> Green -> Refactor -> Prune`) and
+keep `.agents/knowledge/design/ad-middleware-test-baseline.md` synchronized
+whenever features or test targets are added, consolidated, or removed.
 
 ## GPU zero-copy
 

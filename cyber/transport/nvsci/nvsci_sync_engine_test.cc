@@ -15,6 +15,7 @@
 #include "cyber/transport/nvsci/nvsci_sync_engine.h"
 
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -22,10 +23,13 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <memory>
 #include <thread>
 
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
+
+#include "cyber/transport/nvsci/nvsci_buf_pool.h"
 
 namespace apollo {
 namespace cyber {
@@ -67,11 +71,14 @@ int RunCudaEventChildFromEnvironment() {
   }
   const int pipe_fd = std::atoi(pipe_fd_text);
   uint8_t enabled = 0;
-  if (!ReadAll(pipe_fd, &enabled, sizeof(enabled)) || enabled == 0) {
+  if (!ReadAll(pipe_fd, &enabled, sizeof(enabled))) {
+    return 9;
+  }
+  if (enabled == 0) {
     return 0;
   }
   uint32_t sync_size = 0;
-  cudaIpcMemHandle_t mem_handle{};
+  uint32_t buf_size = 0;
   NvSciSyncFence fence;
   if (!ReadAll(pipe_fd, &sync_size, sizeof(sync_size)) || sync_size == 0 ||
       sync_size > 4096) {
@@ -79,18 +86,25 @@ int RunCudaEventChildFromEnvironment() {
   }
   std::vector<uint8_t> sync_desc(sync_size);
   if (!ReadAll(pipe_fd, sync_desc.data(), sync_desc.size()) ||
-      !ReadAll(pipe_fd, &mem_handle, sizeof(mem_handle)) ||
+      !ReadAll(pipe_fd, &buf_size, sizeof(buf_size)) || buf_size == 0 ||
+      buf_size > 4096) {
+    return 11;
+  }
+  std::vector<uint8_t> buf_desc(buf_size);
+  if (!ReadAll(pipe_fd, buf_desc.data(), buf_desc.size()) ||
       !ReadAll(pipe_fd, &fence, sizeof(fence))) {
     return 11;
   }
-  void* imported = nullptr;
   cudaStream_t stream = nullptr;
   NvSciSyncEngine peer(202);
   if (!peer.ImportSyncObj(sync_desc)) {
     return 12;
   }
-  if (cudaIpcOpenMemHandle(&imported, mem_handle,
-                           cudaIpcMemLazyEnablePeerAccess) != cudaSuccess) {
+  NvSciBufPoolConfig pool_config;
+  pool_config.slot_count = 1;
+  pool_config.slot_size = 4096;
+  auto pool = std::make_shared<NvSciBufPool>(pool_config);
+  if (!pool->Initialize() || !pool->ImportBufferStrict(0, buf_desc)) {
     return 13;
   }
   if (cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) !=
@@ -101,12 +115,11 @@ int RunCudaEventChildFromEnvironment() {
     return 15;
   }
   uint8_t value = 0;
-  const bool ok = cudaMemcpyAsync(&value, imported, 1, cudaMemcpyDeviceToHost,
-                                  stream) == cudaSuccess &&
-                  cudaStreamSynchronize(stream) == cudaSuccess &&
-                  value == 0x7b;
+  const bool ok =
+      cudaMemcpyAsync(&value, pool->GetDevicePtr(0), 1, cudaMemcpyDeviceToHost,
+                      stream) == cudaSuccess &&
+      cudaStreamSynchronize(stream) == cudaSuccess && value == 0x7b;
   cudaStreamDestroy(stream);
-  cudaIpcCloseMemHandle(imported);
   return ok ? 0 : 16;
 }
 
@@ -194,46 +207,79 @@ TEST(NvSciSyncEngineTest, CudaEventSynchronizesAcrossProcesses) {
 
   close(pipe_fds[0]);
 
+  struct ParentCleanupGuard {
+    int write_fd = -1;
+    pid_t child_pid = -1;
+    cudaStream_t stream = nullptr;
+    bool reaped = false;
+
+    void CloseWriteEnd() {
+      if (write_fd >= 0) {
+        close(write_fd);
+        write_fd = -1;
+      }
+    }
+
+    ~ParentCleanupGuard() {
+      CloseWriteEnd();
+      if (child_pid > 0 && !reaped) {
+        kill(child_pid, SIGKILL);
+        int unused = 0;
+        waitpid(child_pid, &unused, 0);
+      }
+      if (stream != nullptr) {
+        cudaStreamDestroy(stream);
+      }
+    }
+  } guard{pipe_fds[1], child, nullptr, false};
+
   int device_count = 0;
   if (cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0) {
     const uint8_t disabled = 0;
-    ASSERT_TRUE(WriteAll(pipe_fds[1], &disabled, sizeof(disabled)));
-    close(pipe_fds[1]);
+    ASSERT_TRUE(WriteAll(guard.write_fd, &disabled, sizeof(disabled)));
+    guard.CloseWriteEnd();
     int status = 0;
     ASSERT_EQ(waitpid(child, &status, 0), child);
+    guard.reaped = true;
     GTEST_SKIP() << "A CUDA device is required for CUDA IPC event validation.";
   }
 
-  void* device_ptr = nullptr;
-  ASSERT_EQ(cudaMalloc(&device_ptr, 4096), cudaSuccess);
-  cudaStream_t stream = nullptr;
-  ASSERT_EQ(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking),
+  NvSciBufPoolConfig pool_config;
+  pool_config.slot_count = 1;
+  pool_config.slot_size = 4096;
+  auto pool = std::make_shared<NvSciBufPool>(pool_config);
+  ASSERT_TRUE(pool->Initialize());
+  std::vector<uint8_t> buf_desc;
+  ASSERT_TRUE(pool->ExportBuffer(0, &buf_desc));
+  ASSERT_LE(buf_desc.size(), 4096U);
+
+  ASSERT_EQ(cudaStreamCreateWithFlags(&guard.stream, cudaStreamNonBlocking),
             cudaSuccess);
-  cudaIpcMemHandle_t mem_handle{};
-  ASSERT_EQ(cudaIpcGetMemHandle(&mem_handle, device_ptr), cudaSuccess);
 
   NvSciSyncEngine engine(101);
   std::vector<uint8_t> sync_desc;
   ASSERT_TRUE(engine.ExportSyncObj(&sync_desc));
-  ASSERT_EQ(cudaMemsetAsync(device_ptr, 0x7b, 4096, stream), cudaSuccess);
-  const NvSciSyncFence fence = engine.GenerateSignalFence(stream);
+  ASSERT_EQ(cudaMemsetAsync(pool->GetDevicePtr(0), 0x7b, 4096, guard.stream),
+            cudaSuccess);
+  const NvSciSyncFence fence = engine.GenerateSignalFence(guard.stream);
   ASSERT_TRUE(fence.IsValid());
 
   const uint8_t enabled = 1;
   const uint32_t sync_size = static_cast<uint32_t>(sync_desc.size());
-  ASSERT_TRUE(WriteAll(pipe_fds[1], &enabled, sizeof(enabled)));
-  ASSERT_TRUE(WriteAll(pipe_fds[1], &sync_size, sizeof(sync_size)));
-  ASSERT_TRUE(WriteAll(pipe_fds[1], sync_desc.data(), sync_desc.size()));
-  ASSERT_TRUE(WriteAll(pipe_fds[1], &mem_handle, sizeof(mem_handle)));
-  ASSERT_TRUE(WriteAll(pipe_fds[1], &fence, sizeof(fence)));
-  close(pipe_fds[1]);
+  const uint32_t buf_size = static_cast<uint32_t>(buf_desc.size());
+  ASSERT_TRUE(WriteAll(guard.write_fd, &enabled, sizeof(enabled)));
+  ASSERT_TRUE(WriteAll(guard.write_fd, &sync_size, sizeof(sync_size)));
+  ASSERT_TRUE(WriteAll(guard.write_fd, sync_desc.data(), sync_desc.size()));
+  ASSERT_TRUE(WriteAll(guard.write_fd, &buf_size, sizeof(buf_size)));
+  ASSERT_TRUE(WriteAll(guard.write_fd, buf_desc.data(), buf_desc.size()));
+  ASSERT_TRUE(WriteAll(guard.write_fd, &fence, sizeof(fence)));
+  guard.CloseWriteEnd();
 
   int status = 0;
   ASSERT_EQ(waitpid(child, &status, 0), child);
+  guard.reaped = true;
   EXPECT_TRUE(WIFEXITED(status));
   EXPECT_EQ(WEXITSTATUS(status), 0);
-  cudaStreamDestroy(stream);
-  cudaFree(device_ptr);
 }
 
 TEST(NvSciSyncEngineTest, ExportsVersionedCudaDescriptor) {

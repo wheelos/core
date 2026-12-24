@@ -102,8 +102,8 @@ bool PublishFrame(
 TEST(PodZeroCopyStressTest, FanoutTwoReadersBorrowedZeroCopyIntegrity) {
   constexpr std::size_t kReaderCount = 2;
   constexpr uint64_t kFrameCount = 24;
-  const auto attr =
-      MakeRole("pod_stress_fanout_" + std::to_string(::getpid()));
+  auto attr = MakeRole("pod_stress_fanout_" + std::to_string(::getpid()));
+  attr.mutable_qos_profile()->set_depth(kFrameCount);
 
   struct ReaderState {
     std::unordered_set<uint64_t> frames;
@@ -138,7 +138,7 @@ TEST(PodZeroCopyStressTest, FanoutTwoReadersBorrowedZeroCopyIntegrity) {
           if (!state.frames.insert(view.header.frame_id).second) {
             ++state.duplicates;
           }
-          if (state.frames.size() == kFrameCount) {
+          if (state.frames.size() == 1 || state.frames.size() == kFrameCount) {
             cv.notify_all();
           }
         },
@@ -155,9 +155,21 @@ TEST(PodZeroCopyStressTest, FanoutTwoReadersBorrowedZeroCopyIntegrity) {
     transmitter->Enable(receiver->attributes());
   }
 
-  for (uint64_t frame_id = 0; frame_id < kFrameCount; ++frame_id) {
-    ASSERT_TRUE(PublishFrame(transmitter, frame_id))
-        << "frame_id=" << frame_id;
+  ASSERT_TRUE(PublishFrame(transmitter, 0)) << "frame_id=0";
+  {
+    std::unique_lock<std::mutex> lock(mutex);
+    ASSERT_TRUE(cv.wait_for(lock, std::chrono::seconds(3), [&]() {
+      for (const auto& state : states) {
+        if (state.frames.empty()) {
+          return false;
+        }
+      }
+      return true;
+    }));
+  }
+
+  for (uint64_t frame_id = 1; frame_id < kFrameCount; ++frame_id) {
+    ASSERT_TRUE(PublishFrame(transmitter, frame_id)) << "frame_id=" << frame_id;
   }
 
   std::unique_lock<std::mutex> lock(mutex);
@@ -186,8 +198,10 @@ TEST(PodZeroCopyStressTest, FanoutTwoReadersBorrowedZeroCopyIntegrity) {
 
 TEST(PodZeroCopyStressTest, SlowConsumerReclaimsLoanedChunksWithoutDeadlock) {
   constexpr uint64_t kBurstFrames = 24;
-  auto attr = MakeRole("pod_stress_slow_" + std::to_string(::getpid()));
-  attr.mutable_qos_profile()->set_depth(4);
+  auto slow_attr = MakeRole("pod_stress_slow_" + std::to_string(::getpid()));
+  slow_attr.mutable_qos_profile()->set_depth(4);
+  auto fast_attr = slow_attr;
+  fast_attr.mutable_qos_profile()->set_depth(kBurstFrames);
 
   std::mutex fast_mutex;
   std::condition_variable fast_cv;
@@ -203,7 +217,7 @@ TEST(PodZeroCopyStressTest, SlowConsumerReclaimsLoanedChunksWithoutDeadlock) {
   std::atomic<std::size_t> slow_completed{0};
 
   auto fast_receiver = Transport::Instance()->CreateReceiver<PodMessage>(
-      attr,
+      fast_attr,
       [&](const std::shared_ptr<PodMessage>& message, const MessageInfo&,
           const RoleAttributes&) {
         const auto view = message->View();
@@ -222,7 +236,7 @@ TEST(PodZeroCopyStressTest, SlowConsumerReclaimsLoanedChunksWithoutDeadlock) {
       OptionalMode::ICEORYX);
 
   auto slow_receiver = Transport::Instance()->CreateReceiver<PodMessage>(
-      attr,
+      slow_attr,
       [&](const std::shared_ptr<PodMessage>&, const MessageInfo&,
           const RoleAttributes&) {
         if (slow_started.fetch_add(1) == 0) {
@@ -242,7 +256,7 @@ TEST(PodZeroCopyStressTest, SlowConsumerReclaimsLoanedChunksWithoutDeadlock) {
   slow_receiver->Enable();
 
   auto transmitter = Transport::Instance()->CreateTransmitter<PodMessage>(
-      attr, OptionalMode::ICEORYX);
+      slow_attr, OptionalMode::ICEORYX);
   ASSERT_NE(transmitter, nullptr);
   transmitter->Enable(fast_receiver->attributes());
   transmitter->Enable(slow_receiver->attributes());
@@ -253,10 +267,14 @@ TEST(PodZeroCopyStressTest, SlowConsumerReclaimsLoanedChunksWithoutDeadlock) {
     ASSERT_TRUE(gate_cv.wait_for(lock, std::chrono::seconds(3),
                                  [&]() { return slow_entered; }));
   }
+  {
+    std::unique_lock<std::mutex> lock(fast_mutex);
+    ASSERT_TRUE(fast_cv.wait_for(lock, std::chrono::seconds(3),
+                                 [&]() { return fast_count >= 1; }));
+  }
 
   for (uint64_t frame_id = 1; frame_id < kBurstFrames; ++frame_id) {
-    ASSERT_TRUE(PublishFrame(transmitter, frame_id))
-        << "frame_id=" << frame_id;
+    ASSERT_TRUE(PublishFrame(transmitter, frame_id)) << "frame_id=" << frame_id;
   }
 
   {
@@ -339,18 +357,16 @@ TEST(PodZeroCopyStressTest, PreservesMessageInfoAndReportsErrors) {
   const PodChunkHeader header =
       transport::MakeImagePodChunkHeader(12ULL, 12ULL, 4, 4, 4, 1, 16);
   const std::vector<uint8_t> small_payload(16, 0x33);
-  auto direct_msg =
-      std::make_shared<PodMessage>(header, small_payload.data(),
-                                   small_payload.size());
+  auto direct_msg = std::make_shared<PodMessage>(header, small_payload.data(),
+                                                 small_payload.size());
   MessageInfo explicit_info(transmitter->id(), 77777ULL);
   explicit_info.set_channel_id(attr.channel_id());
   ASSERT_TRUE(transmitter->Transmit(direct_msg, explicit_info));
 
   // 3) Oversized loan fails with explicit error code + metric.
   LoanedMessage<PodMessage> oversized;
-  EXPECT_FALSE(
-      transmitter->Loan(transport::kIceoryxChunkPayloadCapacity + 1,
-                        &oversized));
+  EXPECT_FALSE(transmitter->Loan(transport::kIceoryxChunkPayloadCapacity + 1,
+                                 &oversized));
   EXPECT_EQ(transmitter->last_error(),
             metrics::TransportError::kPayloadTooLarge);
 
@@ -380,8 +396,7 @@ TEST(PodZeroCopyStressTest, PreservesMessageInfoAndReportsErrors) {
 }
 
 TEST(PodZeroCopyStressTest, HybridLoanWithMixedReceiversReportsUnsupported) {
-  const auto attr =
-      MakeRole("pod_hybrid_mixed_" + std::to_string(::getpid()));
+  const auto attr = MakeRole("pod_hybrid_mixed_" + std::to_string(::getpid()));
   auto transmitter = Transport::Instance()->CreateTransmitter<PodMessage>(
       attr, OptionalMode::HYBRID);
   ASSERT_NE(transmitter, nullptr);
@@ -418,12 +433,15 @@ int main(int argc, char** argv) {
       return EXIT_FAILURE;
     }
     lock_file.close();
-    std::filesystem::permissions(
-        lock_path, std::filesystem::perms::owner_read |
-                       std::filesystem::perms::group_read |
-                       std::filesystem::perms::others_read);
+    std::filesystem::permissions(lock_path,
+                                 std::filesystem::perms::owner_read |
+                                     std::filesystem::perms::group_read |
+                                     std::filesystem::perms::others_read);
     setenv("CYBER_ICEORYX_ROUDI_LOCK", lock_path.c_str(), 1);
   }
+  // Size the 8 MiB Iceoryx mempool above the 24-frame burst queue plus pinned
+  // slow-consumer and publisher loan chunks so bursts cannot exhaust the pool.
+  setenv("CYBER_ICEORYX_MEMPOOL_CHUNK_COUNT", "32", 0);
   testing::InitGoogleTest(&argc, argv);
   apollo::cyber::Init(argv[0]);
   const int result = RUN_ALL_TESTS();
