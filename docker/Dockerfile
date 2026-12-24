@@ -27,10 +27,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake ninja-build curl zip zlib1g-dev patchelf \
     && rm -rf /var/lib/apt/lists/*
 ARG BAZEL_VERSION=8.8.1
+ARG BAZEL_DOWNLOAD_BASE=https://releases.bazel.build
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in arm64) arch=arm64 ;; *) arch=x86_64 ;; esac && \
     curl -fsSL --retry 3 --connect-timeout 20 --max-time 180 \
-    "https://releases.bazel.build/${BAZEL_VERSION}/release/bazel-${BAZEL_VERSION}-linux-${arch}" \
+    "${BAZEL_DOWNLOAD_BASE}/${BAZEL_VERSION}/release/bazel-${BAZEL_VERSION}-linux-${arch}" \
     -o /usr/local/bin/bazel && chmod +x /usr/local/bin/bazel
 RUN PYTHONUSERBASE=/opt/python-userbase python3 -m pip install --user --no-cache-dir protobuf==7.36.2
 USER tester

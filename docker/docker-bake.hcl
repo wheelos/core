@@ -60,6 +60,16 @@ target "test-amd64-cuda-u22" {
   tags = CORE_RELEASE_VERSION == "" ? ["${CORE_IMAGE_REPO}:test-x86_64-22.04-gpu"] : ["${CORE_IMAGE_REPO}:${CORE_RELEASE_VERSION}-test-amd64-u22-cuda12.8"]
 }
 
+target "dev-arm64-cpu-u22" {
+  inherits = ["_image-common"]
+  platforms = ["linux/arm64"]
+  target = "dev"
+  args = {
+    BASE_IMAGE = "ubuntu:22.04"
+  }
+  tags = CORE_RELEASE_VERSION == "" ? ["${CORE_IMAGE_REPO}:dev-aarch64-22.04-cpu"] : ["${CORE_IMAGE_REPO}:${CORE_RELEASE_VERSION}-arm64-u22-cpu"]
+}
+
 target "test-arm64-cpu-u22" {
   inherits = ["_image-common"]
   platforms = ["linux/arm64"]

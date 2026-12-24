@@ -8,9 +8,10 @@ case "${1:-}" in
   test-cpu) target=test-amd64-cpu-u22 ;;
   test-gpu) target=test-amd64-cuda-u22 ;;
   test-runtime) target=test-runtime-amd64-cpu-u22 ;;
+  cpu-arm64) target=dev-arm64-cpu-u22 ;;
   test-cpu-arm64) target=test-arm64-cpu-u22 ;;
   test-runtime-arm64) target=test-runtime-arm64-cpu-u22 ;;
-  *) echo "Usage: bash docker/build_docker.sh <cpu|gpu|test-cpu|test-gpu|test-runtime|test-cpu-arm64|test-runtime-arm64> [--check|--dry]" >&2; exit 2 ;;
+  *) echo "Usage: bash docker/build_docker.sh <cpu|gpu|test-cpu|test-gpu|test-runtime|cpu-arm64|test-cpu-arm64|test-runtime-arm64> [--check|--dry]" >&2; exit 2 ;;
 esac
 shift
 args=()
