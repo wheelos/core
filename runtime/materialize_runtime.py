@@ -212,6 +212,10 @@ def materialize(manifest, root, mode_manifest=None):
     for destination, source in copies.items():
         if destination.startswith("lib/python/") and destination.endswith(".so"):
             library_destinations.setdefault(source.resolve(), destination)
+    if "conf/cyber.pb.conf" in copies:
+        library_destinations.setdefault(
+            copies["conf/cyber.pb.conf"].resolve(), "conf/cyber.pb.conf"
+        )
     for destination in executables:
         if destination not in copies:
             raise FileNotFoundError(f"required runtime executable: {destination}")
