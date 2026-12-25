@@ -1,25 +1,10 @@
 # Common component example
 
-This package exports a `runtime_module` contribution containing the component
-library, writers, DAG, and launch file.
+This package contains a message-triggered component with two input channels,
+two writer executables, a DAG, a Launch file, and a runtime module.
 
-Inside the Core container, build and source the unified dev runtime:
+The canonical three-terminal instructions, expected output, and source links
+are in [Common component example](../../../docs/examples/common-component.md).
 
-```bash
-bazel build //:core
-source bazel-bin/core/bin/setup.bash
-```
-
-In Terminal 1, start the component with Launch or `mainboard`:
-
-```bash
-cyber_launch start launch/common_component_example/common.launch
-# Or: mainboard -d dag/common_component_example/common.dag
-```
-
-In two additional terminals entering the container (`bash docker/enter_container.sh`),
-source the same runtime setup, then run
-`"$WHEELOS_RUNTIME_ROOT/bin/common_component_example/channel_test_writer"` and
-`"$WHEELOS_RUNTIME_ROOT/bin/common_component_example/channel_prediction_writer"`.
-The component logs
-`Start common component Proc` after receiving both streams. Stop with Ctrl+C.
+The package is included in the `//:core` development runtime. It is not part
+of the tools-only `//:core_deb` package.

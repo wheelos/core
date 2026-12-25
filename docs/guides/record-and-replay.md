@@ -1,68 +1,51 @@
-# Record and Replay
+# Record file model
 
-This guide explains how to record message data and replay it later for debugging, validation, and analysis.
-
-## Use cases
-
-- Sensor data capture
-- System debugging
-- Offline testing
-- Data analysis and reproduction
-
-## Repository references
-
-- `examples/pycyber/record.py`
-- `examples/pycyber/record_channel_info.py`
-- `examples/pycyber/record_trans.py`
-- `cyber/tools/cyber_recorder`
+A Cyber record is a segmented file containing channel metadata, protobuf
+descriptors, and timestamped message payloads. It records published messages;
+it does not capture process state or reproduce application logic.
 
 ## Record workflow
 
-Record data from channels using the recorder tool or a Python example.
+Use `cyber_recorder` for operational capture and playback:
 
-```bash
-bazel build //:core
-source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
-cyber_recorder record --help
-```
+- `record` captures selected or all live channels;
+- `info` reads file metadata and message counts;
+- `play` publishes recorded messages back to the runtime;
+- `split` selects channels or time ranges into another file;
+- `recover` attempts to recover an interrupted file.
 
-You can then configure which channels to capture and where to store the recorded file.
+Follow [Record and replay data](tools/record-and-replay.md) for the complete
+command workflow, expected results, and shutdown behavior.
 
-### Application metadata
+## Application metadata
 
-`proto::Header.metadata` is an optional string-to-string map for compact,
-application-owned recording identity. Pass the populated header to
+`proto::Header.metadata` is an optional string-to-string map for
+application-owned recording identity. Pass a populated header to
 `RecordWriter` or `Recorder`; the writer preserves it in each segment and when
-finalizing the file. Read it through the record header, not a topic.
+finalizing the file. Read it through the record header, not from a channel.
 
-Core does not interpret these keys. Applications should use namespaced keys
-and avoid credentials or other sensitive data. Existing records have an empty
-map, and older protobuf readers ignore the new field. Metadata does not alter
-message payloads or establish the correctness of application configuration.
+Core does not interpret metadata keys. Applications should use namespaced
+keys and must not store credentials or other secrets. Existing records have
+an empty map, and older protobuf readers ignore the field.
 
-## Replay workflow
+## Programmatic access
 
-Replay a recorded file to validate message flow or reproduce an earlier system state.
+Use `cyber/record` for C++ integrations and
+[`pycyber.record`](python/record-files.md) for Python analysis or conversion.
+Those APIs expose channel metadata and raw payloads; the application is
+responsible for selecting the matching generated message class.
 
-```bash
-cyber_recorder play --help
-```
+## Practices
 
-Use channel selection and replay configuration to focus on specific topics.
+- Record only channels needed to reproduce the issue or baseline.
+- Use filters for high-volume sensor streams.
+- Keep test fixtures small, immutable, and separate from temporary captures.
+- Confirm file integrity with `cyber_recorder info` before relying on replay.
+- Do not treat replay as a full system simulation when other inputs or clocks
+  are not recorded.
 
-## Best practices
+## Next
 
-- Record only required channels
-- Use channel filters for large sensor streams
-- Keep replay files organized by dataset and timestamp
-- Validate file integrity before using replay for regression testing
-
-## Notes
-
-This is especially useful for camera, lidar, and other high-volume sensor workflows.
-
-## Next steps
-
-- [Zero-copy and sensor data](zero-copy-and-sensor-data.md)
-- [Python quick start](python-quickstart.md)
-- [Component development](component-development.md)
+- [Record and replay with tools](tools/record-and-replay.md)
+- [Python record files](python/record-files.md)
+- [Record and replay example](../examples/record-play.md)

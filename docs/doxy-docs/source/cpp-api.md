@@ -1,8 +1,9 @@
 # C++ API guide
 
-This guide summarizes the application-facing C++ API. The
-[generated C++ reference](api/cppapi_index.rst) is authoritative for
-signatures and members.
+This guide summarizes the application-facing C++ API. The generated reference
+is produced from the source with Doxygen and Sphinx and is authoritative for
+signatures and members. Use the repository build workflow linked below when
+you need the complete generated reference.
 
 The public namespace is `apollo::cyber`; the package and Bazel module are
 `wheelos_core`.
@@ -117,9 +118,11 @@ bazel run //examples/cpp:service
 server exposed by another node:
 
 ```cpp
+#include "cyber/cyber.h"
 #include "cyber/parameter/parameter_client.h"
 #include "cyber/parameter/parameter_server.h"
 
+auto node = apollo::cyber::CreateNode("parameter_node");
 auto server = std::make_shared<apollo::cyber::ParameterServer>(node);
 server->SetParameter(apollo::cyber::Parameter("threshold", 10));
 
@@ -147,15 +150,16 @@ For a short interactive session:
 export GLOG_alsologtostderr=1
 ```
 
-The installed runtime writes logs below
-`${XDG_STATE_HOME:-$HOME/.local/state}/wheelos_core/log` by default. Set
-`GLOG_log_dir` explicitly for a service manager.
+When `GLOG_log_dir` is set, Cyber writes per-module log files below that
+directory. When it is unset, log files use relative names in the current
+working directory. Set `GLOG_log_dir` to an explicit writable path for
+service-managed deployments.
 
 ## Components and timers
 
 Use a `Component<M0, ...>` when a class should be loaded from a shared
 library and receive messages through DAG-configured readers. Use
-`TimerComponent` for periodic work. The [component tutorial](../../getting-started/quickstart.md)
+`TimerComponent` for periodic work. The [component tutorial](../../development/component-development.md)
 contains a complete BUILD, DAG, launch, and runtime example.
 
 The timer example can be built and run inside the Core container with:
@@ -226,5 +230,6 @@ while (reader.ReadMessage(&message)) {
 | Time | `Time`, `Duration`, `Rate` |
 | Capture/playback | `RecordReader`, `RecordWriter` |
 
-See the generated [C++ API reference](api/cppapi_index.rst) for all public
-classes and methods.
+The generated reference contains all public classes and methods. To build it
+from a checkout, follow
+[`docs/doxy-docs/README.md`](https://github.com/wheelos/core/blob/main/docs/doxy-docs/README.md).

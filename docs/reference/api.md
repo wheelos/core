@@ -4,7 +4,7 @@ The repository uses generated API documentation for the code-level reference and
 
 ## Supported public surface
 
-External Bazel consumers should use `@core//cyber` for the application
+External Bazel consumers should use `@wheelos_core//cyber:cyber` for the application
 convenience API, or the explicitly public targets below for narrower
 dependencies. `//cyber:cyber_core` is the runtime implementation and shared
 library packaging target, not an external entry point.
@@ -21,6 +21,12 @@ library packaging target, not an external entry point.
 | Message adapters | `//cyber/message:raw_message` |
 | GPU channels | `//cyber/gpu:gpu_reader`, `:gpu_writer` |
 | Common utilities | `//cyber/common:file`, `:log`, `:macros`, `:resource_manager` |
+
+Task-oriented coverage for the public surface is split across
+[QoS and reader behavior](../guides/qos-and-reader-behavior.md),
+[asynchronous tasks](../development/async-tasks.md),
+[raw messages](../development/raw-messages.md), and
+[advanced record APIs](../development/advanced-record.md).
 
 Within each table cell, a `:name` uses the preceding full target's package.
 `cyber/node/node.h` declares `CreateNode`; applications can depend on
@@ -91,15 +97,15 @@ atomically; no forwarding aliases are retained.
 ## Generated API docs
 
 The generated documentation under `docs/doxy-docs` describes code-level
-details, including internal implementation. It does not expand the supported
+details, including internal implementation. It is built separately with
+Doxygen and Sphinx, so the MkDocs site links to readable API guides instead of
+serving raw Sphinx source files. Generated output does not expand the supported
 public surface defined above:
 
-- [Documentation index](../doxy-docs/source/index.md)
-- [C++ API](../doxy-docs/source/api/cppapi_index.rst)
-- [Python API](../doxy-docs/source/api/pythonapi_index.rst)
 - [C++ API guide](../doxy-docs/source/cpp-api.md)
 - [Python API guide](../doxy-docs/source/python-api.md)
 - [Terms](../doxy-docs/source/terms.md)
+- [API documentation build workflow](https://github.com/wheelos/core/blob/main/docs/doxy-docs/README.md)
 
 ## Usage model
 
@@ -114,7 +120,12 @@ Use the task-oriented docs under `docs/getting-started/` and `docs/guides/` for 
 
 ## Related documentation
 
-- [Documentation index](../README.md)
+- [Documentation home](../README.md)
 - [Installation guide](../getting-started/installation.md)
 - [Quick start](../getting-started/quickstart.md)
-- [Deployment options](../guides/build-and-run.md)
+- [Choose your path](../getting-started/installation.md#choose-your-path)
+- [Runtime configuration](configuration.md)
+- [Environment variables](environment-variables.md)
+- [Delivery semantics](delivery-semantics.md)
+- [Launch file](launch-file.md)
+- [CLI reference](cli/index.md)

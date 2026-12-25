@@ -15,10 +15,13 @@ packaging/pycyber/staging/
 packaging/pycyber/build/
 packaging/pycyber/dist/
 packaging/pycyber/wheelhouse/
+docs/doxy-docs/build/
+docs/doxy-docs/xml/
 __pycache__/
 packaging/pycyber/.pytest_cache/
 
 scripts/release/__pycache__
+site/
 .env
 .venv
 packaging/pycyber/.venv

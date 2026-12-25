@@ -1,40 +1,60 @@
-# Installation and setup
+# Choose your path
 
-Choose the deployment mode that matches your goal.
+Select the mode that matches what you need to do. The main distinction is
+whether you are building or running a runtime product, or depending on Core as
+an SDK.
 
-## Choose a deployment path
+## Evaluate or run examples
 
-### Source build and run
+Use the source checkout, the CPU development container, and the `//:core`
+runtime.
 
-Use this path when you are working from a repository checkout and want to build and run examples directly from the source tree.
+- [Quick start](quickstart.md) is the shortest path to a running component.
+- [Examples](../examples/index.md) is the complete, ordered example catalog.
+- [Build Core from source](../development/build-from-source.md) explains the
+  underlying build and runtime setup.
 
-- [Source build and run](../guides/source-build-and-run.md)
+`//:core` contains the Core tools and CPU examples. This is the right product
+for evaluation and source-tree development.
 
-### Package installation and run
+## Install the runtime tools
 
-Use this path when you want the installed runtime bundle and a system-level entry point.
+Use `//:core_deb` when you need the native tools on an Ubuntu target and do
+not need the repository examples.
 
-- [Package installation and run](../guides/package-installation.md)
+- [Package installation and run](../guides/operations/install-runtime.md)
 
-## Build prerequisites
+The installed package contains Core tools and runtime libraries only. It does
+not contain `examples/`.
 
-For source builds, use the Core Ubuntu container described in
-[source build and run](../guides/source-build-and-run.md); it supplies the build
-tools without installing them on the host. An already-built runtime package
-does not require the source build toolchain to run.
+## Develop an application
 
-Source builds use Bzlmod and the configured Bazel registries. Provide registry
-access or use the repository's vendor/offline build flow.
+Choose one of these integration modes before writing code:
 
-## Decision guide
+| Application | Recommended entry | Core dependency |
+| --- | --- | --- |
+| C++ Bazel workspace | [C++ application](../development/cpp-application.md) | `@wheelos_core//cyber` |
+| Python package user | [Python guide](../guides/python/index.md) | `pycyber` wheel |
+| Bazel-managed Python workspace | [Python guide](../guides/python/index.md) | `@wheelos_core//cyber/python/pycyber:cyber` |
+| Product assembled with Core modules | [Runtime packaging](../development/runtime-packaging.md) | `runtime_module` and `runtime_product` |
 
-- Use the source build path when you are developing from the repository checkout.
-- Use the package installation path when you want the installed runtime bundle.
-- Use [Secondary development and integration](../guides/secondary-development.md) when you are writing a downstream Bazel project that depends on `wheelos_core`.
+For performance, long-run stability, leak, or release acceptance work, use
+[Testing and validation](../validation/index.md) after the runtime is
+available.
+
+Use [Develop and integrate](../development/index.md) for the complete
+comparison of checkout, released Bazel dependency, runtime bundle, and Python
+wheel modes.
+
+## Work on Core itself
+
+Use the source checkout and development container. Start with
+[prerequisites](prerequisites.md), then
+[build-from-source guide](../development/build-from-source.md), and follow the
+repository [contribution workflow](https://github.com/wheelos/core/blob/main/CONTRIBUTING.md).
 
 ## Next
 
-- [Quick start](quickstart.md)
-- [Deployment options](../guides/build-and-run.md)
-- [Secondary development and integration](../guides/secondary-development.md)
-- [Common component example](../../examples/components/common_component_example/README.md)
+- [Check prerequisites](prerequisites.md)
+- [Run the quick start](quickstart.md)
+- [Browse examples](../examples/index.md)

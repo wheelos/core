@@ -152,7 +152,7 @@ source /path/to/runtime/bin/setup.bash
 and assets. Launch processes use that same root.
 
 For detailed layout and lookup rules, see
-[WheelOS runtime layout](../../runtime/README.md).
+[WheelOS runtime layout](https://github.com/wheelos/core/blob/main/runtime/README.md).
 
 ## How runtime resources are loaded
 

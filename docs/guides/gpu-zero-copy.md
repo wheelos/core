@@ -14,16 +14,24 @@ copying the image payload through a CPU message buffer. It uses the
 ## Prerequisites
 
 The default Bazel configuration is CPU-only and does not require CUDA headers
-or libraries. GPU targets are enabled explicitly on a CUDA host. Install the
-repository build dependencies first:
+or libraries. GPU examples are enabled explicitly in a CUDA environment.
+
+The supported development path uses the published NVIDIA GPU container. The
+host must provide a compatible NVIDIA driver and the Docker NVIDIA runtime.
+Pull the image and enter it from the repository root:
 
 ```bash
-sudo bash scripts/deploy/build.sh
+docker pull registry.cn-hangzhou.aliyuncs.com/wheelos/core:dev-x86_64-22.04-gpu
+CORE_USE_GPU=true bash docker/enter_container.sh
 ```
 
-The source build also requires access to the Bazel registries configured by
-this repository. For platform-specific buffer and synchronization behavior,
-see [Zero-Copy and Sensor Data](zero-copy-and-sensor-data.md).
+The image is based on Ubuntu 22.04 and CUDA 12.8.1. GPU mode requires the
+NVIDIA GPU and driver path and never falls back silently to CPU. Source builds
+also require access to the Bazel registries configured by this repository
+unless a vendor bundle is used.
+
+For platform-specific buffer and synchronization behavior, see
+[Zero-Copy and Sensor Data](zero-copy-and-sensor-data.md).
 
 ## Build the examples
 
@@ -36,6 +44,7 @@ configured in `MODULE.bazel`):
 
 ```bash
 bazel build --config=cuda //examples/gpu:gpu_runtime
+source bazel-bin/examples/gpu/gpu_runtime/bin/setup.bash
 ```
 
 `--config=orin` (`--define=use_nvsci=true`) is reserved for NVIDIA DRIVE OS
@@ -48,34 +57,11 @@ Jetson Orin with JetPack, always use `--config=cuda`. CUDA-only GPU targets are
 marked incompatible in the default CPU build, so commands such as `bazel build
 //cyber/...` do not try to compile CUDA examples or tests.
 
-Build and source the GPU product:
+## Run the basic GPU example
 
-```bash
-bazel build --config=cuda //examples/gpu:gpu_runtime
-source bazel-bin/examples/gpu/gpu_runtime/bin/setup.bash
-```
-
-## Start the listener and talker
-
-Start the listener first so that it can register before frames are published.
-Use two container terminals (`bash docker/enter_container.sh`).
-
-**Terminal 1 — listener**
-
-```bash
-"$WHEELOS_RUNTIME_ROOT/bin/gpu_examples/gpu_listener"
-```
-
-**Terminal 2 — talker**
-
-```bash
-"$WHEELOS_RUNTIME_ROOT/bin/gpu_examples/gpu_talker"
-```
-
-The talker logs a publication message every 100 frames. The listener logs
-received frame metadata every 100 frames and validates that the consumer sees
-the producer's frame pattern. Press `Ctrl+C` in each terminal to stop the
-processes; stop the talker before the listener when possible.
+Use the [zero-copy and GPU examples](../examples/zero-copy-gpu.md) for the
+multi-terminal listener/talker procedure, expected output, and stop order.
+This guide continues with the application API and advanced use cases.
 
 ## Application usage
 
@@ -130,13 +116,15 @@ with open("/tmp/red.ppm", "wb") as image:
 PY
 ```
 
-Start the listener first, then publish 20 frames:
+Start the listener in Terminal 1:
 
 ```bash
-# Terminal 1
 "$WHEELOS_RUNTIME_ROOT/bin/gpu_examples/gpu_inference_listener" 1
+```
 
-# Terminal 2
+Start the publisher in Terminal 2:
+
+```bash
 "$WHEELOS_RUNTIME_ROOT/bin/gpu_examples/gpu_inference_talker" /tmp/red.ppm 20
 ```
 
@@ -222,4 +210,4 @@ acceptable.
 
 - [General Quick Start](../getting-started/quickstart.md)
 - [Zero-Copy and Sensor Data](zero-copy-and-sensor-data.md)
-- [Source build and run](source-build-and-run.md)
+- [Build Core from source](../development/build-from-source.md)

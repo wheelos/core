@@ -1,0 +1,77 @@
+name: Documentation
+
+on:
+  pull_request:
+    paths:
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "SUPPORT.md"
+      - "docs/**"
+      - "examples/**/README.md"
+      - "mkdocs.yml"
+      - "requirements-docs.txt"
+      - ".github/workflows/docs.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "SUPPORT.md"
+      - "docs/**"
+      - "examples/**/README.md"
+      - "mkdocs.yml"
+      - "requirements-docs.txt"
+      - ".github/workflows/docs.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install documentation dependencies
+        run: python -m pip install -r requirements-docs.txt
+
+      - name: Build documentation
+        run: mkdocs build --strict --clean
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheelos-core-documentation
+          path: site/
+          if-no-files-found: error
+
+  api-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install API documentation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes doxygen
+          python -m pip install -r docs/doxy-docs/requirements.txt
+
+      - name: Build C++ and Python API reference
+        working-directory: docs/doxy-docs
+        run: make html
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheelos-core-api-reference
+          path: docs/doxy-docs/build/html/
+          if-no-files-found: error

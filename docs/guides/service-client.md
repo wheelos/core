@@ -1,59 +1,74 @@
-# Service and Client
+# Service and client
 
-This guide shows how to define a service and call it from a client process.
+A service handles request/response calls by name. A client sends one typed
+request and receives one typed response from the matching service.
 
-## Use cases
+Use a service for commands, queries, and short control interactions where the
+caller needs a result. Use [publish/subscribe](pubsub-basics.md) for continuous
+streams.
 
-- Request/response communication
-- Remote procedure calls
-- Control and query patterns
+## Application flow
 
-## Repository references
+The service side:
 
-- `examples/pycyber/service.py`
-- `examples/pycyber/client.py`
-- `examples/cpp/service.cc`
+1. initializes Cyber and creates an owning node;
+2. registers a service with a name, request type, response type, and callback;
+3. keeps the process running while it should accept requests;
+4. returns a response or an explicit error result.
 
-## Concept
+The client side:
 
-A service exposes a callable API, and a client sends a request and receives a response.
+1. initializes Cyber and creates a node;
+2. creates a client with the same service name and request/response types;
+3. sends a request and handles the response or failure;
+4. applies a timeout or retry policy appropriate to the operation.
 
-## Python example flow
+Both endpoints must agree on the service name and protobuf types.
+
+## Run the Python example
+
+Build and activate the development runtime:
 
 ```bash
 bazel build //:core
-source bazel-bin/core/bin/setup.bash   # automatic in dev container interactive shells
+source bazel-bin/core/bin/setup.bash
+```
+
+Start the service in Terminal 1:
+
+```bash
 "$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" service
-# In a second container terminal (auto-sourced in dev mode):
+```
+
+In Terminal 2, run the client:
+
+```bash
 "$WHEELOS_RUNTIME_ROOT/bin/python_examples/example" client
 ```
 
-If you are running from a Bazel-built environment, use the repository entry points or the target-specific Bazel flow for your build.
+The service prints each request under `get Request`. The client prints a
+response containing `svr: Hello client!` and an incremented sequence number.
+Stop both processes with `Ctrl+C`.
 
-## Typical service pattern
+Inspect the service with a runtime tool:
 
-1. Initialize Cyber RT
-2. Register the service
-3. Wait for client requests
-4. Process the request
-5. Return the response
+```bash
+cyber_service list
+cyber_service info server_01
+```
 
-## Typical client pattern
+## Source
 
-1. Initialize Cyber RT
-2. Create a client handle
-3. Send a request
-4. Receive and inspect the response
-5. Handle errors and timeouts
+- [Python service](https://github.com/wheelos/core/blob/main/examples/pycyber/service.py)
+- [Python client](https://github.com/wheelos/core/blob/main/examples/pycyber/client.py)
+- [C++ service example](https://github.com/wheelos/core/blob/main/examples/cpp/service.cc)
+- [C++ service walkthrough](../examples/cpp-service-parameter.md)
+- [Python application guide](python/write-an-application.md)
 
-## Best practices
+## Practices
 
-- Keep request payloads compact
-- Use explicit status or error returns
-- Validate timeouts in production systems
-
-## Next steps
-
-- [Parameter service](parameter-service.md)
-- [Record and replay](record-and-replay.md)
-- [Zero-copy and sensor data](zero-copy-and-sensor-data.md)
+- Keep requests and responses compact.
+- Return an explicit status or error field for operational failures.
+- Set timeouts in callers that cannot wait indefinitely.
+- Design operations to be safe to retry or provide a request identifier.
+- Do not model a busy data stream as a sequence of RPC calls.

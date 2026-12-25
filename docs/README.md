@@ -1,61 +1,88 @@
-# Documentation
+# WheelOS Core documentation
 
-This repository has two documentation layers:
-
-- Operational docs: install, run, and debug the runtime.
-- Reference docs: generated API and framework detail.
+Use this page to choose the path that matches your goal. The documentation is
+organized by the work you need to do, not by the layout of the source tree.
 
 ## Start here
 
-1. [Installation and setup](getting-started/installation.md)
-2. [Quick start](getting-started/quickstart.md)
-3. [Deployment options](guides/build-and-run.md)
+1. [Choose your path](getting-started/installation.md) — decide whether to
+   evaluate, deploy, integrate, or work on Core itself.
+2. [Check prerequisites](getting-started/prerequisites.md) — confirm the
+   platform, container, and toolchain.
+3. [Quick start](getting-started/quickstart.md) — build the development
+   runtime and run the timer component.
 
-## Guides
+You should see the expected timer log within the quick-start steps. If a
+command fails, use the [troubleshooting guide](guides/operations/troubleshooting.md)
+before changing the environment.
 
-### Application workflows
+## Learn and use Core
 
-- [Publish/Subscribe Basics](guides/pubsub-basics.md)
-- [Service and Client](guides/service-client.md)
-- [Parameter Service](guides/parameter-service.md)
-- [Record and Replay](guides/record-and-replay.md)
-- [Python Quick Start](guides/python-quickstart.md)
-- [GPU zero-copy usage guide](guides/gpu-zero-copy.md)
-- [Zero-Copy and Sensor Data](guides/zero-copy-and-sensor-data.md)
-- [Component development](guides/component-development.md)
+- [Concepts](concepts/runtime-model.md) — understand the runtime, nodes,
+  channels, services, components, and runtime products.
+- [Application guides](guides/pubsub-basics.md) — publish/subscribe, RPC,
+  parameters, components, record/replay, and GPU zero-copy.
+- [Examples](examples/index.md) — run the bundled examples in a deliberate
+  order and verify each result.
+- [Tools](guides/tools/index.md) — choose and use launch, inspection, record,
+  and diagnostic tools.
+- [Python](guides/python/index.md) — choose a Python runtime mode, write an
+  application, define messages, and work with record files.
 
-### Build, deployment, and integration
+## Build and extend
 
-- [Source build and run](guides/source-build-and-run.md)
-- [Package installation and run](guides/package-installation.md)
-- [Secondary development and integration](guides/secondary-development.md)
-- [Deployment options](guides/build-and-run.md)
-- [Release and verification](guides/release-and-verification.md)
-- [Release validation in a clean x86 container](guides/release-validation.md)
+- [Development](development/index.md) — build Core, create your own C++ or
+  Python application, use public Bazel targets, and package a runtime.
+- [Custom messages](development/custom-messages.md) — define and generate
+  application message types.
+- [Runtime configuration](reference/configuration.md) and
+  [environment variables](reference/environment-variables.md) — configure
+  transport, scheduler, simulation, and Metrics.
+- [Delivery semantics](reference/delivery-semantics.md) — understand
+  submission, queueing, ordering, and shutdown guarantees.
+- [Public API contract](reference/api.md) — identify targets and schemas that
+  external projects may depend on.
+- [Runtime layout](reference/runtime-layout.md) — understand the shared
+  relocatable runtime directory.
+- [Testing and debugging Core](development/testing.md) — choose the owning
+  test layer and preserve reproducible evidence.
 
-### Runtime operations and performance
+## Validate and operate
 
-- [Topology and transport](guides/topology-and-transport.md)
-- [Tools and monitoring](guides/tools-and-monitoring.md)
-- [Scheduler strategy discovery and optimization](guides/scheduler-optimization.md)
-- [Performance testing](guides/performance-testing.md)
-- [Common issues](troubleshooting/common-issues.md)
+- [Validation](validation/index.md) — choose correctness, performance,
+  stability, leak, and release-qualification evidence.
+- [Performance testing](validation/performance.md) — run the repository
+  benchmark baseline and interpret throughput, latency, loss, and zero-copy.
+- [Stability testing](validation/stability.md) — run the two-hour Pub/Sub,
+  packet-integrity, memory-watermark, and Valgrind leak checks.
+- [Install the runtime package](guides/operations/install-runtime.md) — install the
+  tools-only runtime on Ubuntu.
+- [Runtime Metrics](guides/operations/runtime-metrics.md) — enable and inspect
+  per-process queues, callbacks, latency, drops, and transport errors.
+- [CLI reference](reference/cli/index.md) — look up commands, subcommands, and
+  key options; use [runtime tools](guides/tools/index.md) to choose a tool by
+  task.
+- [Compatibility](reference/compatibility.md) — review supported platforms,
+  toolchain versions, and runtime boundaries.
+- [Glossary](doxy-docs/source/terms.md) — shared terminology.
 
-## Examples
+## Project and contribution
 
-- [Common component example](../examples/components/common_component_example/README.md)
-- [Timer component example](../examples/components/timer_component_example/README.md)
+- [Source and architecture](project/architecture.md)
+- [Contributing](project/contributing.md)
+- [Releases and verification](project/releases.md)
+- [Security policy](https://github.com/wheelos/core/blob/main/SECURITY.md)
+- [Support](https://github.com/wheelos/core/blob/main/SUPPORT.md)
 
-## Reference
+## Documentation conventions
 
-- [Generated API index](doxy-docs/source/index.md)
-- [C++ API](doxy-docs/source/api/cppapi_index.rst)
-- [Python API](doxy-docs/source/api/pythonapi_index.rst)
-- [C++ API guide](doxy-docs/source/cpp-api.md)
-- [Python API guide](doxy-docs/source/python-api.md)
-- [Runtime modules and applications](reference/runtime-composition.md)
-- [Terms](doxy-docs/source/terms.md)
+Every task guide answers four questions:
 
-## Structure
+1. Which runtime or integration mode does it apply to?
+2. What must already be available?
+3. Which commands produce the result?
+4. How can the reader verify success?
 
-Use operational docs for the primary workflow. Use generated API docs for implementation details, signatures, and deeper runtime concepts.
+Generated API documentation describes signatures and implementation details.
+It does not redefine the supported public surface in the
+[API contract](reference/api.md).

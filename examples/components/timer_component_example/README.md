@@ -1,16 +1,11 @@
 # Timer component example
 
-This package exports a `runtime_module` contribution for the timer component.
+This package contains the timer component, its DAG, Launch file, and runtime
+module used by the first Core validation.
 
-Inside the Core container, build and source the unified dev runtime, then start
-via `mainboard` or `cyber_launch`:
+The canonical customer instructions, commands, expected output, and source
+links are in [Timer component example](../../../docs/examples/timer-component.md)
+relative to the repository.
 
-```bash
-bazel build //:core
-source bazel-bin/core/bin/setup.bash
-mainboard -d dag/timer_component_example/timer.dag
-# Or: cyber_launch start launch/timer_component_example/timer.launch
-```
-
-The component publishes a `Driver` on `/carstatus/channel` every 10 ms and
-logs each message. Stop it with Ctrl+C.
+The package is included in the `//:core` development runtime. It is not part
+of the tools-only `//:core_deb` package.

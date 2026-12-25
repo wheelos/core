@@ -180,6 +180,6 @@ restart policy for a consumer that is permanently dead.
 
 ## Next steps
 
-- [Python quick start](python-quickstart.md)
+- [Python applications](python/index.md)
 - [Record and replay](record-and-replay.md)
-- [Topology and transport](topology-and-transport.md)
+- [Topology and transport](operations/topology-and-transport.md)

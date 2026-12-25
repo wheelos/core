@@ -1,17 +1,32 @@
 # Python API
 
 `pycyber` provides Python bindings for channels, services, record files,
-time, timers, and topology queries. The [generated Python reference](api/pythonapi_index.rst)
-is authoritative for the installed version.
+time, timers, and topology queries. A generated Python reference can be built
+from the installed wheel and is authoritative for the installed version.
 
 ## Install
 
-Install the wheel produced with the matching runtime artifact:
+Use a `pycyber` wheel produced for the same release. The wheel build and
+complete API generation use repository test tooling, so run them from the CPU
+test container:
 
 ```bash
-bash scripts/release/build_release_artifacts.sh
-python3 -m pip install artifacts/release/pycyber/pycyber-*.whl
+docker pull registry.cn-hangzhou.aliyuncs.com/wheelos/core:test-x86_64-22.04-cpu
+CORE_MODE=test bash docker/enter_container.sh
+
+bash scripts/release/build_and_package_pycyber.sh \
+  --skip-sdist \
+  --outdir artifacts/release/pycyber
+wheel="$(find artifacts/release/pycyber -maxdepth 1 -name 'pycyber-*.whl' -print -quit)"
+
+bash scripts/release/install_and_generate_docs.sh \
+  --wheel "$wheel" \
+  --out artifacts/release/API_DOCS.md
 ```
+
+The last command installs the wheel in an isolated virtual environment, imports
+the public modules, and writes the complete method list to
+`artifacts/release/API_DOCS.md`.
 
 For a Bazel Python target, depend on
 `@wheelos_core//cyber/python/pycyber:cyber` instead of modifying
@@ -128,5 +143,6 @@ nodes = NodeUtils.get_nodes()
 services = ServiceUtils.get_services()
 ```
 
-Use the native `cyber_monitor` for interactive inspection and the generated
-[Python API reference](api/pythonapi_index.rst) for the full method list.
+Use the native `cyber_monitor` for interactive inspection. The repository
+contains the wheel-introspection workflow shown above for generating the
+complete method list.

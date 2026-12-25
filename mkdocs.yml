@@ -1,0 +1,153 @@
+site_name: WheelOS Core
+site_description: Install, run, and extend the WheelOS Cyber RT runtime.
+repo_url: https://github.com/wheelos/core
+repo_name: wheelos/core
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  features:
+    - content.action.edit
+    - content.code.copy
+    - navigation.indexes
+    - navigation.sections
+    - navigation.tracking
+    - search.highlight
+    - search.suggest
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+  - redirects:
+      redirect_maps:
+        guides/build-and-run.md: getting-started/installation.md
+        guides/component-development.md: development/component-development.md
+        guides/package-installation.md: guides/operations/install-runtime.md
+        guides/performance-testing.md: validation/performance.md
+        guides/python-quickstart.md: guides/python/index.md
+        guides/release-and-verification.md: validation/release-qualification.md
+        guides/release-validation.md: validation/index.md
+        guides/runtime-contract-v1.md: reference/delivery-semantics.md
+        guides/scheduler-optimization.md: guides/operations/scheduler.md
+        guides/secondary-development.md: development/index.md
+        guides/source-build-and-run.md: development/build-from-source.md
+        guides/tools-and-monitoring.md: guides/tools/index.md
+        guides/topology-and-transport.md: guides/operations/topology-and-transport.md
+        troubleshooting/common-issues.md: guides/operations/troubleshooting.md
+
+nav:
+  - Home: README.md
+  - Start:
+      - Choose your path: getting-started/installation.md
+      - Prerequisites: getting-started/prerequisites.md
+      - Quick start: getting-started/quickstart.md
+  - Concepts:
+      - Runtime model: concepts/runtime-model.md
+      - Communication: concepts/communication.md
+      - Components: concepts/components.md
+  - Tutorials and Examples:
+      - Overview: examples/index.md
+      - Timer component: examples/timer-component.md
+      - C++ Pub/Sub: examples/cpp-pubsub.md
+      - Service and parameter: examples/cpp-service-parameter.md
+      - Common component: examples/common-component.md
+      - Python: examples/python.md
+      - Record and replay: examples/record-play.md
+      - Zero-copy and GPU: examples/zero-copy-gpu.md
+  - Guides:
+      - Applications:
+          - Publish/subscribe: guides/pubsub-basics.md
+          - Service and client: guides/service-client.md
+          - Parameters: guides/parameter-service.md
+          - QoS and reader behavior: guides/qos-and-reader-behavior.md
+          - Record and replay: guides/record-and-replay.md
+          - Zero-copy transport: guides/zero-copy-and-sensor-data.md
+          - GPU zero-copy: guides/gpu-zero-copy.md
+      - Tools:
+          - Choose a tool: guides/tools/index.md
+          - Launch and control: guides/tools/launch-and-control.md
+          - Inspect runtime: guides/tools/inspect-runtime.md
+          - Record and replay: guides/tools/record-and-replay.md
+          - Diagnosis: guides/tools/diagnosis.md
+      - Python:
+          - Overview: guides/python/index.md
+          - Write an application: guides/python/write-an-application.md
+          - Messages: guides/python/messages.md
+          - Record files: guides/python/record-files.md
+      - Operations:
+          - Install runtime package: guides/operations/install-runtime.md
+          - Runtime Metrics: guides/operations/runtime-metrics.md
+          - Scheduler strategy: guides/operations/scheduler.md
+          - Topology and transport: guides/operations/topology-and-transport.md
+          - Troubleshooting: guides/operations/troubleshooting.md
+  - Validation:
+      - Overview: validation/index.md
+      - Performance testing: validation/performance.md
+      - Stability and leaks: validation/stability.md
+      - Release qualification: validation/release-qualification.md
+  - Development:
+      - Overview: development/index.md
+      - Build from source: development/build-from-source.md
+      - C++ application: development/cpp-application.md
+      - Component development: development/component-development.md
+      - Custom messages: development/custom-messages.md
+      - Asynchronous tasks: development/async-tasks.md
+      - Raw messages: development/raw-messages.md
+      - Advanced record APIs: development/advanced-record.md
+      - Runtime packaging: development/runtime-packaging.md
+      - Testing and debugging: development/testing.md
+  - Reference:
+      - Public API: reference/api.md
+      - Runtime configuration: reference/configuration.md
+      - Environment variables: reference/environment-variables.md
+      - Delivery semantics: reference/delivery-semantics.md
+      - Launch file: reference/launch-file.md
+      - CLI reference:
+          - Overview: reference/cli/index.md
+          - Launch: reference/cli/launch.md
+          - Inspect: reference/cli/inspect.md
+          - Recorder: reference/cli/recorder.md
+          - Diagnostics: reference/cli/diagnostics.md
+      - Runtime layout: reference/runtime-layout.md
+      - Runtime composition: reference/runtime-composition.md
+      - Compatibility: reference/compatibility.md
+      - C++ API guide: doxy-docs/source/cpp-api.md
+      - Python API guide: doxy-docs/source/python-api.md
+      - Glossary: doxy-docs/source/terms.md
+  - Project:
+      - Architecture: project/architecture.md
+      - Documentation contribution: project/contributing.md
+      - Releases and verification: project/releases.md
+      - Security: https://github.com/wheelos/core/blob/main/SECURITY.md
+      - Support: https://github.com/wheelos/core/blob/main/SUPPORT.md
+
+exclude_docs: |
+  doxy-docs/README.md
+  doxy-docs/source/index.md
+  doxy-docs/source/api/**
+  guides/build-and-run.md
+  guides/component-development.md
+  guides/package-installation.md
+  guides/performance-testing.md
+  guides/python-quickstart.md
+  guides/release-and-verification.md
+  guides/release-validation.md
+  guides/scheduler-optimization.md
+  guides/secondary-development.md
+  guides/source-build-and-run.md
+  guides/tools-and-monitoring.md
+  guides/topology-and-transport.md
+  guides/runtime-contract-v1.md
+  troubleshooting/common-issues.md
