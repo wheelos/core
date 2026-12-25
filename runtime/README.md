@@ -105,7 +105,9 @@ pkg_tar(
 
 `runtime_module` declares module-owned inputs. `runtime_product` assembles Core
 tools, Python bindings, selected modules, and a standard runtime directory.
-No module or runtime rule starts a process.
+No module or runtime rule starts a process. Downstream repos that declare
+`bazel_dep(name = "wheelos_core", ..., repo_name = "core")` load the same
+rules via `@core//runtime:runtime.bzl`.
 
 `confs`, `dags`, `launches`, and `assets` preserve the path below the
 first matching `conf`, `dag`, `launch`, or `assets` source directory under
