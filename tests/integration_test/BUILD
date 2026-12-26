@@ -197,6 +197,35 @@ cc_test(
 )
 
 cc_test(
+    name = "orin_dmabuf_zero_copy_ipc_test",
+    size = "medium",
+    srcs = ["orin_dmabuf_zero_copy_ipc_test.cc"],
+    defines = select({
+        "//cyber/transport/nvsci:use_orin_dmabuf_enabled": ["CYBER_USE_ORIN_DMABUF=1"],
+        "//conditions:default": [],
+    }),
+    linkopts = select({
+        "//cyber/transport/nvsci:use_orin_dmabuf_enabled": ["-lcuda"],
+        "//conditions:default": [],
+    }),
+    tags = [
+        "exclusive",
+        "local",
+    ],
+    target_compatible_with = requires_cuda(),
+    deps = [
+        "//cyber/transport/nvsci:orin_dmabuf_channel",
+        "@com_google_googletest//:gtest_main",
+    ] + select({
+        "//cyber/transport/nvsci:use_orin_dmabuf_enabled": [
+            "@cuda//:cuda_runtime",
+            "@jetson_nvmm//:nvbufsurface",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
+cc_test(
     name = "gpu_writer_reader_ipc_test",
     size = "medium",
     srcs = ["gpu_writer_reader_ipc_test.cc"],

@@ -8,6 +8,33 @@ config_setting(
     values = {"define": "use_nvsci=true"},
 )
 
+config_setting(
+    name = "use_orin_dmabuf_enabled",
+    values = {"define": "use_orin_dmabuf=true"},
+)
+
+cc_library(
+    name = "orin_dmabuf_channel",
+    srcs = ["orin_dmabuf_channel.cc"],
+    hdrs = ["orin_dmabuf_channel.h"],
+    defines = select({
+        ":use_orin_dmabuf_enabled": ["CYBER_USE_ORIN_DMABUF=1"],
+        "//conditions:default": [],
+    }),
+    linkopts = select({
+        ":use_orin_dmabuf_enabled": ["-lcuda"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+    deps = select({
+        ":use_orin_dmabuf_enabled": [
+            "@cuda//:cuda_runtime",
+            "@jetson_nvmm//:nvbufsurface",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
 cc_library(
     name = "nvsci_types",
     hdrs = ["nvsci_types.h"],

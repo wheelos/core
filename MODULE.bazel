@@ -46,3 +46,6 @@ cuda.toolkit(
     toolkit_path = "/usr/local/cuda",
 )
 use_repo(cuda, "cuda")
+
+jetson_nvmm = use_extension("//third_party/jetson_nvmm:extensions.bzl", "jetson_nvmm")
+use_repo(jetson_nvmm, "jetson_nvmm")

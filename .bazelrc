@@ -30,6 +30,8 @@ build:cuda --config=cuda_toolkit
 build:cuda --define=use_cuda_ipc=true
 build:orin --config=cuda_toolkit
 build:orin --define=use_nvsci=true
+build:orin_dmabuf --config=cuda_toolkit
+build:orin_dmabuf --define=use_orin_dmabuf=true
 test:ci --test_output=errors
 
 try-import %workspace%/.bazelrc.dev
